@@ -44,6 +44,23 @@ test('a GET with the User-Agent of the module, the OData query encoded', async (
   assert.doesNotMatch(tablePath('X', { $filter: 'a eq 1' }), /[ +]/);
 });
 
+test('a server that never answers: the call ends after 30 seconds', async (t) => {
+  await serve(t, { '/mute': 'silent' });
+  const asked = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    asked.push(ms);
+    return timeout(50);
+  });
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('still waiting')), 5_000);
+  });
+  t.after(() => clearTimeout(timer));
+  await assert.rejects(Promise.race([getJson('/mute'), late]), /network timeout/);
+  assert.deepEqual(asked, [30_000]);
+});
+
 test('a redirection is never followed', async (t) => {
   const srv = await serve(t, { '/a': reply(302, '', { location: '/b' }), '/b': { ok: true } });
   await assert.rejects(getJson('/a'), { name: 'NetworkError' });

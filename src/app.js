@@ -29,8 +29,9 @@ import {
   CONFIG_RETRY_MAX,
   CONFIG_RETRY_MIN,
   DAILY_INTERVAL,
-  HEARTBEAT,
+  FEATURES,
   JITTER,
+  KEEP_ALIVE,
   LIST_INTERVAL,
   MAX_POINTS,
   MIN_READ_GAP,
@@ -46,6 +47,7 @@ import {
 } from './constants.js';
 import { ICE_WARNING, QUANTITY, SOURCE, T, valueText } from './i18n.js';
 import {
+  asGoodAs,
   byDistance,
   dayBefore,
   deviceOf,
@@ -58,6 +60,7 @@ import {
   parseReadings,
   publishedValue,
   searchPoints,
+  standingOf,
   statesOf,
   valueKey,
   valuesOf,
@@ -96,6 +99,13 @@ export class LakesApp {
     this.reads = new Map();
     /** Why the last read of a table failed (SykeError kind). */
     this.errors = new Map();
+    /** When a table of values last answered (monotonic). */
+    this.lastOkMono = -Infinity;
+    /** The level points without any height system in the answers, since when (monotonic). */
+    this.noSystem = new Map();
+    /** What Gladys accepted from this process: feature of `gladys.devices` -> { value, at }. */
+    this.accepted = new WeakMap();
+    this.publishing = Promise.resolve();
     this.bootMono = monotonic();
     /** Server Date - container clock, from the last answer. */
     this.skew = 0;
@@ -177,6 +187,10 @@ export class LakesApp {
         failures: r.failures,
         sinceMono: r.since ? this.monoOf(r.since) : null,
       });
+      if (r.ok) this.noteValuesOk(key, this.monoOf(r.at));
+    }
+    for (const [id, at] of loaded.noSystem) {
+      if (!this.noSystem.has(id)) this.noSystem.set(id, this.monoOf(at));
     }
     for (const id of loaded.attempted) s.attempted.add(id);
     for (const field of ['points', 'datums', 'list', 'readings']) {
@@ -195,7 +209,7 @@ export class LakesApp {
     if (!this.configured) return;
     const keep = new Set(this.ids);
     const s = this.state;
-    for (const map of [s.points, s.readings, s.datums, s.known, s.attempted]) {
+    for (const map of [s.points, s.readings, s.datums, s.known, s.attempted, this.noSystem]) {
       for (const id of [...map.keys()]) if (!keep.has(id)) map.delete(id);
     }
   }
@@ -222,6 +236,7 @@ export class LakesApp {
         },
       ]),
     );
+    s.noSystem = new Map([...this.noSystem].map(([id, mono]) => [id, this.wallOf(mono)]));
     return this.store.save(saveState(s)).catch(() => false);
   }
 
@@ -239,6 +254,7 @@ export class LakesApp {
     try {
       config = await loadConfig();
     } catch (err) {
+      if (this.stopped) return;
       this.logger.warn(`Configuration not read: ${String(err?.message).slice(0, 200)}`);
       this.retryDelay = this.retryDelay
         ? Math.min(this.retryDelay * 2, CONFIG_RETRY_MAX)
@@ -268,17 +284,17 @@ export class LakesApp {
   }
 
   async start(raw = {}) {
+    // The stop is final: a configuration that arrives after it starts nothing.
+    if (this.stopped) return;
     this.pause();
-    this.stopped = false;
     const generation = ++this.generation;
     this.config = normalizeConfig(raw);
     this.configured = true;
-    // Gladys keeps the status and the Discovery list in memory only, and the
-    // SDK remembers the states it published: a (re)connection may follow a
-    // restart of the core, so all three are sent again (current values only).
+    // Gladys keeps the status and the Discovery list in memory only: a
+    // (re)connection may follow a restart of the core, so both are sent again.
+    // Not the values: the core stores them (see sendStates).
     this.lastStatus = undefined;
     this.lastDiscovered = undefined;
-    this.gladys.forgetPublishedStates?.();
     this.resolvePoints();
     await this.tick();
     if (generation !== this.generation) {
@@ -333,6 +349,7 @@ export class LakesApp {
   // --- Scheduling ------------------------------------------------------------------------
 
   intervalOf(key) {
+    if (key === 'datums' && this.withoutDatum().length > 0) return DAILY_INTERVAL;
     if (key === 'list' || key === 'datums') return LIST_INTERVAL;
     if (key === 'level' || key === 'flow') return this.config.pollHours * 60 * 60_000;
     return DAILY_INTERVAL;
@@ -344,10 +361,15 @@ export class LakesApp {
     return this.readable(key === 'datums' ? 'level' : key).length > 0;
   }
 
+  /** The level points whose height system is not known (yet). */
+  withoutDatum() {
+    return this.readable('level').filter((id) => !this.state.datums.has(id));
+  }
+
   /** Does a configured point still wait for its first read of this table? */
   hasUnread(key) {
     if (key === 'list') return false;
-    if (key === 'datums') return this.readable('level').some((id) => !this.state.datums.has(id));
+    if (key === 'datums') return this.withoutDatum().some((id) => !this.noSystem.has(id));
     return this.readable(key).some((id) => !this.state.attempted.has(id));
   }
 
@@ -388,6 +410,11 @@ export class LakesApp {
   noteSuccess(key) {
     this.reads.set(key, { mono: this.monotonic(), ok: true, failures: 0, sinceMono: null });
     this.errors.delete(key);
+    this.noteValuesOk(key, this.monotonic());
+  }
+
+  noteValuesOk(key, mono) {
+    if (QUANTITIES.has(key)) this.lastOkMono = Math.max(this.lastOkMono, mono);
   }
 
   /** A table that failed several times in a row, for hours: an outage to show. */
@@ -399,6 +426,17 @@ export class LakesApp {
       last.failures >= OUTAGE_FAILURES &&
       this.monotonic() - last.sinceMono >= OUTAGE_AFTER,
     );
+  }
+
+  /**
+   * No table of values has answered since one of them started to fail for
+   * good: the service is down, even if the tables read once a day were not
+   * due since.
+   */
+  isOutage(broken, values) {
+    if (broken.length === 0) return false;
+    const since = Math.min(...broken.map((key) => this.reads.get(key).sinceMono));
+    return broken.length === values.length || this.lastOkMono < since;
   }
 
   // --- Reading -----------------------------------------------------------------------
@@ -506,13 +544,28 @@ export class LakesApp {
   async readDatums(ids) {
     await this.inChunks(ids, async (chunk) => {
       const { rows } = await this.client.datums(chunk);
-      for (const [id, datum] of parseDatums(rows, chunk)) {
-        // A system that vanishes from the answer never replaces a known one.
-        if (rows.some((row) => row?.Paikka_Id === id) || !this.state.datums.has(id)) {
-          this.state.datums.set(id, datum);
-        }
-      }
+      for (const [id, datum] of parseDatums(rows, chunk)) this.noteDatum(id, datum);
     });
+  }
+
+  /**
+   * A known system is only replaced by itself or by a better one: when it
+   * vanishes from an answer, its feature would freeze under a fresh date. A
+   * point without any system is normal (70 of 950), but looks like an answer
+   * with a hole: the local zero is believed once a second answer, a day later,
+   * says the same.
+   */
+  noteDatum(id, datum) {
+    const known = this.state.datums.get(id);
+    if (known ? !asGoodAs(datum, known) : !this.isSettled(id, datum)) return;
+    this.noSystem.delete(id);
+    this.state.datums.set(id, datum);
+  }
+
+  isSettled(id, datum) {
+    if (datum.key !== FEATURES.LEVEL_LOCAL) return true;
+    if (!this.noSystem.has(id)) this.noSystem.set(id, this.monotonic());
+    return this.monotonic() - this.noSystem.get(id) >= DAILY_INTERVAL - SLACK;
   }
 
   async readValues(key, ids) {
@@ -599,18 +652,65 @@ export class LakesApp {
     }
   }
 
-  /** The current values of the created features, only what changed (plus a heartbeat). */
-  async publishStates() {
-    const created = new Set();
+  /** Send the current values, one batch at a time (two at once could arrive out of order). */
+  publishStates() {
+    this.publishing = this.publishing.then(() => this.sendStates());
+    return this.publishing;
+  }
+
+  /**
+   * What Gladys holds for a feature it gave in `gladys.devices`: what it
+   * accepted since, else the last value of its database, which the SDK reads
+   * again at each connection and gets with each device created or updated
+   * (the object is then a new one: nothing remembered is kept by mistake).
+   */
+  heldBy(feature, isText) {
+    return (
+      this.accepted.get(feature) ?? {
+        value: isText ? feature.last_value_string : feature.last_value,
+        at: Date.parse(feature.last_value_changed),
+      }
+    );
+  }
+
+  /**
+   * The current values of the created features that Gladys does not hold yet.
+   * The core treats an identical state as a new one (a point in the history,
+   * the scenes run again: device.saveState.js), so a measurement it accepted
+   * is never sent again as new, neither each day nor at a reconnection.
+   *
+   * The exception is KEEP_ALIVE, without which the dashboard would hide a
+   * value still current. That refresh carries a `created_at`: the core then
+   * only moves the date of the value and adds a point to the history, without
+   * running the scenes (device.saveHistoricalState.js). It compares dates of
+   * the core with the wall clock, as the dashboard does.
+   */
+  async sendStates() {
+    if (this.stopped) return;
+    const created = new Map();
     for (const device of this.gladys.devices ?? []) {
-      for (const feature of device.features ?? []) created.add(feature.external_id);
+      for (const feature of device.features ?? []) created.set(feature.external_id, feature);
     }
-    const states = this.ids
-      .flatMap((id) => statesOf(this.gladys, id, this.valuesOf(id)))
-      .filter((state) => created.has(state.device_feature_external_id));
-    if (states.length === 0) return;
+    const now = this.now();
+    const sent = [];
+    for (const state of this.ids.flatMap((id) => statesOf(this.gladys, id, this.valuesOf(id)))) {
+      const feature = created.get(state.device_feature_external_id);
+      if (!feature) continue;
+      const isText = state.text !== undefined;
+      const value = isText ? state.text : state.state;
+      const held = this.heldBy(feature, isText);
+      if (held.value !== value) {
+        sent.push({ feature, value, state });
+      } else if (!isText && !(now - held.at < KEEP_ALIVE)) {
+        const refresh = { ...state, created_at: new Date(now).toISOString() };
+        sent.push({ feature, value, state: refresh });
+      }
+    }
+    if (sent.length === 0) return;
     try {
-      await this.gladys.publishChangedStates(states, { heartbeat: HEARTBEAT });
+      // Two features per point, 20 points: far below the 100 states of a request.
+      await this.gladys.publishStates(sent.map(({ state }) => state));
+      for (const { feature, value } of sent) this.accepted.set(feature, { value, at: now });
     } catch (err) {
       this.logger.warn(`Publishing the states failed: ${err?.message}`);
     }
@@ -637,6 +737,13 @@ export class LakesApp {
     );
   }
 
+  /** How the last reading of a point stands now; undefined without one. */
+  standing(id) {
+    const point = this.state.points.get(id);
+    const reading = this.state.readings.get(id);
+    return point && reading ? standingOf(point.quantity, reading, this.sourceNow()) : undefined;
+  }
+
   /** What the user should know about the configuration and the points. */
   notes() {
     const s = this.state;
@@ -650,8 +757,17 @@ export class LakesApp {
       const unknown = gone.filter((id) => !closed.includes(id));
       if (closed.length > 0) notes.push(T.closed(closed));
       if (unknown.length > 0) notes.push(T.unknown(unknown));
+      const noSystem = this.withoutDatum().filter((id) => this.noSystem.has(id));
+      if (noSystem.length > 0) notes.push(T.noSystem(noSystem));
+      const ahead = this.ids.filter((id) => this.standing(id) === 'ahead');
+      if (ahead.length > 0) notes.push(T.clockLate(ahead));
       const silent = this.ids.filter(
-        (id) => s.list.has(id) && s.attempted.has(id) && !this.isCurrent(id),
+        (id) =>
+          s.list.has(id) &&
+          s.attempted.has(id) &&
+          !this.isCurrent(id) &&
+          !noSystem.includes(id) &&
+          !ahead.includes(id),
       );
       if (silent.length > 0) notes.push(T.silent(silent));
     }
@@ -668,7 +784,7 @@ export class LakesApp {
   /**
    * Connected only while a point has a current value and a table that gives
    * values still answers. A short failure is not shown (the values are
-   * daily): after 3 failures and 6 hours, it is. Without any current value,
+   * daily): after 3 failures and 6 hours, it is (see isOutage). Without any current value,
    * the last failure is shown at once.
    */
   async refreshStatus() {
@@ -682,7 +798,7 @@ export class LakesApp {
     const tables = READ_KEYS.filter((key) => this.needed(key));
     const values = tables.filter((key) => QUANTITIES.has(key));
     const broken = values.filter((key) => this.isBroken(key));
-    const outage = values.length > 0 && values.length === broken.length;
+    const outage = this.isOutage(broken, values);
     const texts = [T.ok({ points: this.ids.length, fresh })];
     const pausedUntil = this.client.pausedUntil();
     if (pausedUntil) texts.push(T.paused(this.wallOf(pausedUntil)));
@@ -692,7 +808,7 @@ export class LakesApp {
       const failed = tables.find((key) => this.errors.has(key));
       if (failed) texts.push(T.failed(failed, this.errors.get(failed)));
       else if (this.reads.size === 0) texts.push(T.notReadYet);
-    } else if (this.errors.has('datums') && this.hasUnread('datums')) {
+    } else if (this.errors.has('datums') && this.withoutDatum().length > 0) {
       // A level is not published before its height system is known.
       texts.push(T.failed('datums', this.errors.get('datums')));
     }
@@ -711,7 +827,6 @@ export class LakesApp {
     const reading = s.readings.get(id);
     const datum = s.datums.get(id);
     const key = valueKey(point.quantity, datum);
-    const fresh = isFresh(point.quantity, reading, this.sourceNow());
     let text = lang === 'fr' ? 'pas de valeur récente' : 'no recent value';
     if (reading && key) {
       const value = valueText(
@@ -720,14 +835,7 @@ export class LakesApp {
         key,
         lang,
       );
-      const notes = {
-        en: observedText(reading, fresh),
-        fr: observedText(reading, fresh)
-          .replace('too old, not current', 'trop ancien, non actuel')
-          .replace('ice too weak to be measured', 'glace trop faible pour être mesurée')
-          .replace('incomplete day', 'journée incomplète'),
-      };
-      text = `${value}, ${notes[lang]}`;
+      text = `${value}, ${observedText(reading, this.standing(id), lang)}`;
     }
     return `- ${id} ${point.name || point.lake}, ${QUANTITY[point.quantity][lang]}${colon} ${text}`;
   }

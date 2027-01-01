@@ -116,8 +116,14 @@ export const PAUSE_MAX = 6 * HOUR;
 /** Without Retry-After: 10 minutes, doubling, up to 6 hours. */
 export const PAUSE_BASE = 10 * MINUTE;
 
-/** An unchanged value is sent again once a day (the step of the source). */
-export const HEARTBEAT = DAY;
+/**
+ * A value Gladys already holds is not sent again, with one exception: the
+ * dashboard hides a number received more than 48 hours ago ("No recent
+ * value", the default of Gladys, server/lib/device/device.get.js), and an ice
+ * thickness is current for 14 days. So an unchanged number still current is
+ * refreshed once, a little before that. A text never expires there.
+ */
+export const KEEP_ALIVE = 46 * HOUR;
 
 /** The buttons answer within this, with the last values if needed. */
 export const ACTION_DEADLINE = 50_000;

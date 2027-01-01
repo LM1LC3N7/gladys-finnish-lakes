@@ -159,6 +159,10 @@ test('the content of the file is checked: numbers, days, instants in the future'
       [12, { key: 'level-n60', offset: '1' }],
     ],
     list: [point(40)],
+    no_system: [
+      [10, NOW + 5],
+      [11, 'x'],
+    ],
     known: [[40, ['ice-thickness', 'nope']]],
   };
   const state = loadState(raw, NOW);
@@ -185,6 +189,7 @@ test('the content of the file is checked: numbers, days, instants in the future'
   });
   assert.deepEqual([...state.readings.keys()], [40]);
   assert.deepEqual([...state.datums.keys()], [10]);
+  assert.deepEqual([...state.noSystem], [[10, NOW]]);
   assert.deepEqual([...state.known.get(40)], ['ice-thickness']);
   // Round trip.
   assert.deepEqual(loadState(JSON.parse(JSON.stringify(saveState(state))), NOW), state);

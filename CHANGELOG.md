@@ -16,10 +16,11 @@ the notes of the version's GitHub Release.
   flow, the surface water temperature and the ice thickness of up to 20
   measuring points of Finnish lakes and rivers, with the day of the
   measurement. Source: Finnish Environment Institute (Syke), CC BY 4.0.
-- The ice thickness is never a safety advice; "ice too weak to be measured" is
-  said on the device.
+- The ice thickness is never a safety advice. 0 cm means no ice or ice too weak
+  to be measured: the names say so, and the day of the measurement says which.
 - A value older than 3 days (14 days for the ice) is no longer published as
-  current, and the device says so.
+  current, and the device says so. A measurement is published once: it does not
+  run the scenes again each day nor at a reconnection.
 - The "Search points" button (by name, or the nearest to the house) and the
   "Test the points" button.
 

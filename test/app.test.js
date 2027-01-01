@@ -15,6 +15,8 @@ import {
   advance,
   finish,
   lastOf,
+  reconnect,
+  sentOf,
   settle,
   setup,
   status,
@@ -47,7 +49,10 @@ test('first start: one read of each table, one device per point with its own sen
       ['Water level – Testijärvi, Ranta', ['level-n2000', 'observed']],
       ['Water flow – Testikoski', ['flow', 'observed']],
       ['Water temperature – Testijärvi, Laituri', ['water-temperature', 'observed']],
-      ['Ice thickness – Testijärvi, Selkä', ['ice-thickness', 'observed']],
+      [
+        'Ice thickness (0 = no ice or too weak to measure) – Testijärvi, Selkä',
+        ['ice-thickness', 'observed'],
+      ],
     ],
   );
   // 112 cm on the gauge + 7025 cm: the level in N2000, not in N60.
@@ -119,12 +124,7 @@ test('the test button, a reconnection, a saved configuration never read sooner',
   assert.match(message.fr, /- 20 Testikoski, débit : 14,01 m³\/s, 2026-12-31/);
   assert.match(message.en, /never a safety advice/);
   assert.match(message.en, /next read about 2027-01-01 20:0\d, Finnish time/);
-  const states = h.gladys.fake.states.length;
-  await finish(
-    h,
-    h.app.connect(() => h.gladys.getConfig()),
-  );
-  assert.ok(h.gladys.fake.states.length > states, 'the current values are sent again');
+  await reconnect(h);
   await h.gladys.fake.configUpdated({ points: '10, 20, 30, 40' });
   await settle(h);
   assert.equal(h.svc.count(), calls);
@@ -207,9 +207,51 @@ test('a level without a height system is the local gauge; without the answer, it
   h.svc.override.VedenkTasoTieto = undefined;
   h.svc.tables.VedenkTasoTieto = [];
   await advance(h, 11 * MIN);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 2);
+  assert.equal(h.gladys.fake.discoveredDevices.length, 0, 'one empty answer proves nothing');
+  assert.match(status(h).message.en, /No height system given for: 10\./);
+  assert.doesNotMatch(status(h).message.en, /No recent value for/);
+  await advance(h, DAY - 5 * MIN);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 2, 'asked again a day later, not sooner');
+  await advance(h, 10 * MIN);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 3);
   const [device] = h.gladys.fake.discoveredDevices;
   assert.equal(device.features[0].name, 'Water level (cm, local gauge zero)');
   assert.equal(h.app.valuesOf(10).get('level-local').state, 112);
+  assert.doesNotMatch(status(h).message.en, /No height system given/);
+  await advance(h, 2 * DAY);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 3, 'settled: once a week again');
+});
+
+test('a hole in the first answer of the height systems: never a level at the local zero', async (t) => {
+  const fs = memFs();
+  const first = await setup({
+    fs,
+    config: { points: '10' },
+    created: false,
+    configure: (svc) => (svc.tables.VedenkTasoTieto = []),
+  });
+  await advance(first, 12 * HOUR);
+  await teardown(first);
+  // A restart, and a point added (an early read): the day still counts from the first answer.
+  const h = await setup({
+    fs,
+    start: first.clock.now(),
+    config: { points: '10, 11' },
+    created: false,
+    configure: (svc) => {
+      svc.tables.VedenkTasoTieto = [];
+      svc.tables.Paikka.push(place(11, 'level', 'Toinen'));
+    },
+  });
+  t.after(() => teardown(h));
+  assert.equal(h.gladys.fake.discoveredDevices.length, 0);
+  h.svc.tables.VedenkTasoTieto = [datum(10, 'N2000', 7025)];
+  await advance(h, DAY + 10 * MIN);
+  assert.deepEqual(
+    h.gladys.fake.discoveredDevices[0].features.map((f) => f.external_id.split(':').at(-1)),
+    ['level-n2000', 'observed'],
+  );
 });
 
 test('a height system that vanishes from the answer never replaces the known one', async (t) => {
@@ -223,6 +265,44 @@ test('a height system that vanishes from the answer never replaces the known one
   assert.equal(h.gladys.fake.discoveredDevices[0].features.length, 2);
 });
 
+test('the day before the local zero is believed goes on across a restart', async (t) => {
+  const fs = memFs();
+  const options = {
+    fs,
+    config: { points: '10' },
+    created: false,
+    configure: (svc) => (svc.tables.VedenkTasoTieto = []),
+  };
+  const first = await setup(options);
+  await advance(first, 12 * HOUR);
+  await teardown(first);
+  const h = await setup({ ...options, start: first.clock.now() });
+  t.after(() => teardown(h));
+  await advance(h, 11 * HOUR + 50 * MIN);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 0);
+  await advance(h, 20 * MIN);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 1);
+  assert.equal(h.app.state.datums.get(10)?.key, 'level-local');
+});
+
+test('N2000 missing from an answer that keeps N60: the level stays in N2000', async (t) => {
+  const h = await setup({ config: { points: '10' } });
+  t.after(() => teardown(h));
+  h.svc.tables.VedenkTasoTieto = [datum(10, 'N60', 7000)];
+  h.svc.tables.Vedenkorkeus.push(daily(10, '2027-01-08', 120, null));
+  await advance(h, 7 * DAY + 10 * MIN);
+  assert.equal(h.svc.count('VedenkTasoTieto'), 2);
+  assert.equal(lastOf(h, 10, 'level-n2000'), 7145);
+  assert.equal(lastOf(h, 10, 'observed'), '2027-01-08');
+  assert.equal(h.gladys.fake.discoveredDevices[0].features.length, 2, 'no N60 feature');
+  // Its correction is updated, and a better system is taken.
+  h.app.noteDatum(10, { key: 'level-n2000', offset: 7026 });
+  assert.equal(h.app.state.datums.get(10).offset, 7026);
+  h.app.state.datums.set(10, { key: 'level-n60', offset: 7000 });
+  h.app.noteDatum(10, { key: 'level-n2000', offset: 7025 });
+  assert.equal(h.app.state.datums.get(10).key, 'level-n2000');
+});
+
 test('ice too weak to be measured replaces an older thickness, and says so', async (t) => {
   const h = await setup({ config: { points: '40' } });
   t.after(() => teardown(h));
@@ -230,7 +310,125 @@ test('ice too weak to be measured replaces an older thickness, and says so', asy
   h.svc.tables.Jaanpaksuus.push(daily(40, '2027-01-02', 0, 43));
   await advance(h, DAY + 10 * MIN);
   assert.equal(lastOf(h, 40, 'ice-thickness'), 0);
-  assert.equal(lastOf(h, 40, 'observed'), '2027-01-02 (ice too weak to be measured)');
+  assert.equal(lastOf(h, 40, 'observed'), '2027-01-02 (ice present, too weak to be measured)');
+  const message = await action(h, 'test_connection');
+  assert.match(message.en, /0 cm, 2027-01-02 \(ice present, too weak to be measured\)/);
+  assert.match(message.fr, /0 cm, 2027-01-02 \(glace présente, trop faible pour être mesurée\)/);
+  // Past 14 days the 0 may stay in Gladys: the text still says which 0 it is.
+  await advance(h, 15 * DAY);
+  assert.equal(
+    lastOf(h, 40, 'observed'),
+    '2027-01-02 (ice present, too weak to be measured; too old, not current)',
+  );
+});
+
+test('0 cm really measured (flag 41) does not read like "ice too weak"', async (t) => {
+  const h = await setup({
+    config: { points: '40' },
+    configure: (svc) => (svc.tables.Jaanpaksuus = [daily(40, '2026-12-30', 0, 41)]),
+  });
+  t.after(() => teardown(h));
+  assert.equal(lastOf(h, 40, 'ice-thickness'), 0);
+  assert.equal(lastOf(h, 40, 'observed'), '2026-12-30 (measured: no ice at this point)');
+  assert.match(
+    (await action(h, 'test_connection')).fr,
+    /0 cm, 2026-12-30 \(mesuré : aucune glace à ce point\)/,
+  );
+});
+
+test('a measurement is published once: not each day, not at a reconnection nor a restart', async (t) => {
+  const fs = memFs();
+  const first = await setup({ fs, config: { points: '40' } });
+  assert.equal(sentOf(first, 40, 'ice-thickness').length, 1);
+  await advance(first, 45 * HOUR);
+  await reconnect(first);
+  await advance(first, HOUR - 5 * MIN);
+  assert.equal(sentOf(first, 40, 'ice-thickness').length, 1);
+  assert.equal(sentOf(first, 40, 'observed').length, 1);
+  const devices = first.gladys.fake.devices;
+  await teardown(first);
+  const second = await setup({
+    fs,
+    devices,
+    start: first.clock.now(),
+    config: { points: '40' },
+    created: false,
+  });
+  t.after(() => teardown(second));
+  assert.equal(second.gladys.fake.states.length, 0, 'Gladys already holds both');
+  // A new measurement is published at once, as new.
+  second.svc.tables.Jaanpaksuus.push(daily(40, '2027-01-03', 25, 41));
+  await advance(second, DAY + 10 * MIN);
+  assert.equal(sentOf(second, 40, 'ice-thickness').at(-1).state, 25);
+  assert.equal(sentOf(second, 40, 'ice-thickness').at(-1).created_at, undefined);
+});
+
+test('a value still current is refreshed before the 48 h of the dashboard, never as new', async (t) => {
+  const h = await setup({ config: { points: '40' } });
+  t.after(() => teardown(h));
+  const feature = h.gladys.fake.devices[0].features.find((f) => f.category === 'distance-sensor');
+  for (let i = 0; i < 12; i += 1) {
+    await advance(h, DAY);
+    const age = h.clock.now() - Date.parse(feature.last_value_changed);
+    assert.ok(age < 48 * HOUR, `hidden by the dashboard after ${age / HOUR} h`);
+  }
+  const [, ...refreshes] = sentOf(h, 40, 'ice-thickness');
+  assert.equal(refreshes.length, 6, 'one per 46 hours in 12 days');
+  for (const s of refreshes) assert.ok(s.created_at, 'dated: the core runs no scene for it');
+  assert.equal(sentOf(h, 40, 'observed').length, 1, 'a text never expires in Gladys');
+  // Past 14 days: no refresh any more, the dashboard stops showing the number.
+  await advance(h, 5 * DAY);
+  assert.ok(sentOf(h, 40, 'ice-thickness').length <= 8);
+  assert.ok(h.clock.now() - Date.parse(feature.last_value_changed) > 48 * HOUR);
+});
+
+test('a publication refused by Gladys is tried again; a device created again gets its values', async (t) => {
+  const h = await setup({ config: { points: '40' }, created: false });
+  t.after(() => teardown(h));
+  const [device] = h.gladys.fake.discoveredDevices;
+  const publish = h.gladys.publishStates.bind(h.gladys);
+  h.gladys.publishStates = async () => {
+    throw new Error('gladys down');
+  };
+  await h.gladys.fake.deviceCreated(device);
+  assert.equal(h.gladys.fake.states.length, 0);
+  h.gladys.publishStates = publish;
+  await advance(h, 2 * MIN);
+  assert.equal(h.gladys.fake.states.length, 2);
+  await h.gladys.fake.deviceDeleted(device);
+  await h.gladys.fake.deviceCreated(device);
+  assert.equal(h.gladys.fake.states.length, 4);
+});
+
+test('nothing is published for a device the user did not create', async (t) => {
+  const h = await setup({ created: false });
+  t.after(() => teardown(h));
+  await advance(h, HOUR);
+  assert.equal(h.gladys.fake.discoveredDevices.length, 4);
+  assert.equal(h.gladys.fake.states.length, 0);
+});
+
+test('a clock late after a restart: nothing said "too old", nothing published, and it is explained', async (t) => {
+  const fs = memFs();
+  const first = await setup({ fs });
+  const devices = first.gladys.fake.devices;
+  await teardown(first);
+  const h = await setup({ fs, devices, start: NOON, wallShift: -3 * DAY, created: false });
+  t.after(() => teardown(h));
+  assert.equal(h.svc.count(), 0, 'no read is due');
+  assert.equal(h.gladys.fake.states.length, 0);
+  assert.equal(h.gladys.fake.discoveredDevices.length, 4);
+  assert.match(status(h).message.en, /clock of this machine looks late.*: 10, 20, 30, 40\)/);
+  assert.doesNotMatch(status(h).message.en, /No recent value for/);
+  assert.match((await action(h, 'test_connection')).fr, /jour à venir : l'horloge/);
+  // The next read brings the clock of the service: back to normal.
+  await advance(h, 6 * HOUR + 10 * MIN);
+  assert.equal(h.app.isCurrent(10), true);
+  assert.equal(status(h).connected, true);
+  assert.equal(
+    h.gladys.fake.states.some((s) => /too old/.test(s.text ?? '')),
+    false,
+  );
 });
 
 test('a value too old is no longer current: 3 days (daily values), 14 days (ice)', async (t) => {
@@ -246,7 +444,7 @@ test('a value too old is no longer current: 3 days (daily values), 14 days (ice)
   assert.equal(h.app.isCurrent(10), false);
   assert.equal(h.app.isCurrent(40), true);
   const before = levels();
-  assert.equal(lastOf(h, 10, 'observed'), '2026-12-31 (too old, not current)');
+  assert.equal(lastOf(h, 10, 'observed'), '2026-12-31 (incomplete day; too old, not current)');
   assert.equal(status(h).connected, true, 'the ice is still current');
   assert.match(status(h).message.en, /No recent value for: 10, 20, 30/);
   await advance(h, 9 * DAY + 23 * HOUR);
@@ -254,10 +452,7 @@ test('a value too old is no longer current: 3 days (daily values), 14 days (ice)
   await advance(h, HOUR);
   assert.equal(h.app.isCurrent(40), false);
   assert.equal(status(h).connected, false);
-  await finish(
-    h,
-    h.app.connect(() => h.gladys.getConfig()),
-  );
+  await reconnect(h);
   assert.equal(levels(), before, 'never published again, not even by a reconnection');
 });
 
@@ -357,6 +552,57 @@ test('an outage is shown after 3 failures and 6 hours, then lifted; no value is 
   await advance(h, 7 * HOUR);
   assert.equal(status(h).connected, true);
   assert.equal(lastOf(h, 20, 'flow'), 15);
+});
+
+test('a total outage is shown after 6 hours even when the daily tables were not due', async (t) => {
+  const h = await setup({ config: { points: '10, 40' } });
+  t.after(() => teardown(h));
+  await advance(h, HOUR);
+  everything(h.svc, fail(503));
+  await advance(h, 10 * HOUR);
+  assert.equal(h.svc.count('Jaanpaksuus'), 1, 'the ice was not due');
+  assert.equal(status(h).connected, true);
+  await advance(h, HOUR + 5 * MIN);
+  assert.equal(h.svc.count('Jaanpaksuus'), 1);
+  assert.equal(status(h).connected, false);
+  assert.match(status(h).message.en, /more than 6 hours \(water level\)/);
+});
+
+test('one table down for long, the other answers: still connected after a restart', async (t) => {
+  const fs = memFs();
+  const down = { fs, config: { points: '10, 20' } };
+  const first = await setup(down);
+  first.svc.override.Vedenkorkeus = fail(500);
+  await advance(first, 13 * HOUR);
+  assert.equal(status(first).connected, true);
+  const devices = first.gladys.fake.devices;
+  await teardown(first);
+  const h = await setup({
+    ...down,
+    devices,
+    created: false,
+    start: first.clock.now(),
+    configure: (svc) => (svc.override.Vedenkorkeus = fail(500)),
+  });
+  t.after(() => teardown(h));
+  assert.equal(h.svc.count('Virtaama'), 0);
+  assert.match(status(h).message.en, /No read has worked.*\(water level\)/);
+  assert.equal(status(h).connected, true);
+});
+
+test('6 hours with only two failures are not an outage yet', async (t) => {
+  const h = await setup({ config: { points: '10' } });
+  t.after(() => teardown(h));
+  h.svc.override.Vedenkorkeus = () => json({}, 429, { 'retry-after': String(6 * 3600) });
+  await advance(h, 12 * HOUR + 2 * MIN);
+  const { failures, sinceMono } = h.app.reads.get('level');
+  assert.equal(failures, 2);
+  assert.ok(h.app.monotonic() - sinceMono >= 6 * HOUR);
+  assert.equal(status(h).connected, true);
+  assert.doesNotMatch(status(h).message.en, /No read has worked/);
+  await advance(h, 6 * HOUR);
+  assert.match(status(h).message.en, /No read has worked/);
+  assert.equal(status(h).connected, false);
 });
 
 test('the host down: two tables tried, the round stops, the others wait too', async (t) => {
@@ -494,6 +740,143 @@ test('getConfig failing in connected: an error status, a spaced retry, then the 
   assert.ok(h.app.interval !== undefined, 'started after the retry');
   assert.equal(status(h).connected, true);
   assert.equal(h.svc.count(), calls);
+});
+
+test('a stop while the configuration is read: nothing starts after it', async (t) => {
+  for (const outcome of ['read', 'refused']) {
+    const h = await setup();
+    t.after(() => h.svc.restore());
+    const calls = h.svc.count();
+    let answer;
+    const connecting = h.app.connect(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = () =>
+            outcome === 'read' ? resolve({ points: '10' }) : reject(new Error('gladys down'));
+        }),
+    );
+    await settle(h);
+    await finish(h, h.app.stop());
+    const said = h.gladys.fake.requests.length;
+    answer();
+    await finish(h, connecting);
+    await h.clock.advance(3 * DAY);
+    assert.equal(h.svc.count(), calls, outcome);
+    assert.equal(h.clock.pending, 0, 'no timer left');
+    assert.equal(h.gladys.fake.requests.length, said, 'nothing said to Gladys');
+  }
+});
+
+test('disconnected from Gladys: the reads stop, and start again with it', async (t) => {
+  const h = await setup();
+  t.after(() => teardown(h));
+  const calls = h.svc.count();
+  await h.gladys.disconnect();
+  await advance(h, DAY);
+  assert.equal(h.svc.count(), calls);
+  await finish(h, h.gladys.connect());
+  assert.ok(h.svc.count() > calls);
+});
+
+test('a start overtaken by a newer one leaves no timer behind', async (t) => {
+  const h = await setup({ config: { points: '' }, created: false });
+  t.after(() => h.svc.restore());
+  const first = h.app.start({ points: '10' });
+  const second = h.app.start({ points: '20' });
+  await finish(h, Promise.all([first, second]));
+  await settle(h);
+  assert.deepEqual(h.app.ids, [20]);
+  await finish(h, h.app.stop());
+  assert.equal(h.clock.pending, 0, 'one interval, cleared by the stop');
+});
+
+test('/data readable again later never undoes what was read meanwhile', async (t) => {
+  const at = NOON - 30 * DAY;
+  const fs = memFs({
+    [STATE_PATH]: JSON.stringify({
+      v: 1,
+      reads: ['list', 'datums', 'level'].map((key) => [key, { at, ok: true }]),
+      points: [[10, ['level', 'Old', '', '', 61, 24, 0]]],
+      readings: [[10, { day: '2026-12-01', value: 1, note: null }]],
+    }),
+  });
+  fs.fail.open = 'EIO';
+  const h = await setup({ fs, config: { points: '10' }, created: false });
+  t.after(() => teardown(h));
+  await advance(h, HOUR + 5 * MIN);
+  const calls = h.svc.count();
+  assert.equal(h.svc.count('Vedenkorkeus'), 1);
+  fs.fail = {};
+  await advance(h, 5 * MIN);
+  assert.equal(h.store.state, 'ok');
+  assert.equal(h.svc.count(), calls, 'the reads of this process count, not the older ones');
+  assert.equal(h.app.state.readings.get(10).day, '2026-12-31');
+});
+
+test('/data lost: the features of the devices already created are still declared', async (t) => {
+  const first = await setup();
+  const devices = first.gladys.fake.devices;
+  await teardown(first);
+  const h = await setup({
+    devices,
+    created: false,
+    configure: (svc) => {
+      for (const table of VALUE_TABLES) svc.tables[table] = [];
+    },
+  });
+  t.after(() => teardown(h));
+  assert.deepEqual(
+    h.gladys.fake.discoveredDevices.map((d) => d.features.length),
+    [2, 2, 2, 2],
+  );
+});
+
+test('the features declared are in /data at once, without waiting for a stop', async (t) => {
+  const h = await setup({ created: false });
+  t.after(() => teardown(h));
+  assert.deepEqual(h.fs.state(STATE_PATH).known, [
+    [10, ['level-n2000', 'observed']],
+    [20, ['flow', 'observed']],
+    [30, ['water-temperature', 'observed']],
+    [40, ['ice-thickness', 'observed']],
+  ]);
+});
+
+test('two calls are a second apart at least', async (t) => {
+  const h = await setup();
+  t.after(() => teardown(h));
+  const at = h.svc.calls.map((c) => c.at);
+  assert.equal(at.length, 6);
+  for (let i = 1; i < at.length; i += 1) assert.ok(at[i] - at[i - 1] >= 1_000, `${i}`);
+});
+
+test('an ice thickness measured 14 days ago is asked for, and current', async (t) => {
+  const h = await setup({
+    config: { points: '40' },
+    configure: (svc) => (svc.tables.Jaanpaksuus = [daily(40, '2026-12-18', 9, 41)]),
+  });
+  t.after(() => teardown(h));
+  assert.equal(lastOf(h, 40, 'ice-thickness'), 9);
+});
+
+test('two searches at once read the list once', async (t) => {
+  const h = await setup({ config: { points: '' } });
+  t.after(() => teardown(h));
+  const both = [1, 2].map(() => h.gladys.fake.action('search_points', { query: 'testi' }));
+  for (const answer of await finish(h, Promise.all(both))) {
+    assert.match(answer.data.message.en, /- 20: Testikoski/);
+  }
+  assert.equal(h.svc.count('Paikka'), 1);
+});
+
+test('a server Date more than 7 days away is not believed', async (t) => {
+  const near = await setup({ wallShift: 6 * DAY });
+  assert.equal(near.app.isCurrent(20), true);
+  await teardown(near);
+  const far = await setup({ wallShift: 8 * DAY });
+  t.after(() => teardown(far));
+  assert.equal(far.app.skew, 0);
+  assert.equal(far.app.isCurrent(20), false);
 });
 
 test('a wrong container clock: the age of the data follows the server Date', async (t) => {

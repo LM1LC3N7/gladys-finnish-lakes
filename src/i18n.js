@@ -81,6 +81,14 @@ export const T = {
     en: `No recent value for: ${ids.join(', ')} (many points only measure in some seasons).`,
     fr: `Pas de valeur récente pour : ${ids.join(', ')} (beaucoup de points ne mesurent qu'à certaines saisons).`,
   }),
+  noSystem: (ids) => ({
+    en: `No height system given for: ${ids.join(', ')}. Asked again a day later; if there is still none, the level is shown from the local zero of the gauge.`,
+    fr: `Aucun repère de niveau donné pour : ${ids.join(', ')}. Redemandé un jour plus tard ; s'il n'y en a toujours pas, le niveau est affiché depuis le zéro local de l'échelle.`,
+  }),
+  clockLate: (ids) => ({
+    en: `The clock of this machine looks late (measured on a day to come: ${ids.join(', ')}): nothing is published for these points until the next read.`,
+    fr: `L'horloge de cette machine semble en retard (mesure datée d'un jour à venir : ${ids.join(', ')}) : rien n'est publié pour ces points jusqu'à la prochaine lecture.`,
+  }),
   closed: (ids) => ({
     en: `No longer in the list of points that measure, not read: ${ids.join(', ')}. The device is kept.`,
     fr: `Retiré de la liste des points qui mesurent, non lu : ${ids.join(', ')}. L'appareil est gardé.`,

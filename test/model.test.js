@@ -5,6 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './helpers/coreConstants.js';
+import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
 import { normalizeConfig, parsePoints, pointId, searchable } from '../src/config.js';
 import { PUBLISHED_FLAGS } from '../src/constants.js';
 import {
@@ -13,8 +15,10 @@ import {
   cleanText,
   dayBefore,
   dayOf,
+  deviceOf,
   decimal,
   degrees,
+  distanceKm,
   finnishTime,
   isFresh,
   parseDatums,
@@ -181,6 +185,22 @@ test('flags: possibly wrong or simulated values are left out and counted', () =>
   assert.equal(parseReadings('level', rows, [1], NOW, tally).get(1).value, 8);
   assert.equal(tally.flags, 2);
   for (const flag of [4, 2, 101, 102, 107]) assert.ok(!PUBLISHED_FLAGS.has(flag));
+  for (const flag of [null, 1, 3, 99, 108, 109, 111, 115, 116]) {
+    const [reading] = parseReadings('level', [daily(1, '2026-12-31', 9, flag)], [1], NOW).values();
+    assert.equal(reading?.value, 9, `flag ${flag}`);
+  }
+});
+
+test('the distance between two places, along a meridian, a parallel and across', () => {
+  const near = (a, b, km) => {
+    const d = distanceKm({ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] });
+    assert.ok(Math.abs(d - km) < 0.5, `${d} km instead of ${km}`);
+  };
+  near([60, 24], [61, 24], 111.19);
+  near([0, 0], [0, 1], 111.19);
+  near([60, 24], [60, 25], 55.6);
+  // Across, both terms count: the spherical law of cosines gives the same.
+  near([60, 20], [70, 30], 1203.5);
 });
 
 test('ice: the total thickness only; "too weak" wins on the same day, whatever the order', () => {
@@ -194,6 +214,20 @@ test('ice: the total thickness only; "too weak" wins on the same day, whatever t
   ]) {
     assert.deepEqual(read(...rows), { day: '2026-12-30', value: 0, note: 'weak' });
   }
+  const none = daily(1, '2026-12-30', 0, 41);
+  assert.deepEqual(read(none), { day: '2026-12-30', value: 0, note: 'none' });
+  assert.equal(read(none, weak).note, 'weak');
+  assert.equal(read(total).note, null);
+});
+
+test('the names say the two meanings of 0: the feature, and the device Gladys shows instead', () => {
+  const point = { id: 1, quantity: 'ice', name: 'Selkä', lake: '' };
+  const device = deviceOf(createFakeGladys(), point, new Set(['ice-thickness']));
+  assert.equal(
+    device.features[0].name,
+    'Ice thickness (cm; 0 = no ice or ice too weak to measure), not a safety advice',
+  );
+  assert.equal(device.name, 'Ice thickness (0 = no ice or too weak to measure) – Selkä');
 });
 
 test('the states of a point: the value while current, the day always, nothing without a system', () => {

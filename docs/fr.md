@@ -32,7 +32,7 @@ jour de la mesure.
 | `Water level – …`       | cm, dans le repère nommé dans la fonction | une valeur par jour, affinée dans la journée          |
 | `Water flow – …`        | m³/s (débit)                              | une valeur par jour, affinée dans la journée          |
 | `Water temperature – …` | °C, en surface                            | une valeur par jour, surtout du printemps à l'automne |
-| `Ice thickness – …`     | cm, épaisseur totale de la glace          | vers le 10, le 20 et le 30 du mois, en hiver          |
+| `Ice thickness (…) – …` | cm, épaisseur totale ; 0 a deux sens      | vers le 10, le 20 et le 30 du mois, en hiver          |
 
 Le 01/01/2027, la source listait environ 950 points pour le niveau, 460 pour
 le débit, 50 pour la glace et 36 pour la température de l'eau. Pour suivre
@@ -44,17 +44,43 @@ l'ajoute et affiche le niveau en **N2000** (le repère finlandais actuel), sinon
 en N60, N43, NN ou LN, plus anciens. Le nom de la fonction dit lequel :
 `Water level (cm, N2000)`. Sans correction connue, c'est `Water level (cm,
 local gauge zero)` (zéro local) : utile pour suivre les variations, pas pour
-comparer deux lacs. Un lac à 76,21 m d'altitude en N2000 affiche 7621 cm.
+comparer deux lacs. Quand la première réponse de Syke ne donne aucun repère pour
+un point, l'intégration redemande un jour plus tard avant d'afficher le niveau
+ainsi : un tel point apparaît avec un jour de retard. Si Syke donne plus tard un
+meilleur repère, une nouvelle fonction est ajoutée et l'ancienne s'arrête. Un
+lac à 76,21 m d'altitude en N2000 affiche 7621 cm.
 
 **Day of the measurement** (jour de la mesure) est un texte : `2026-12-31`, avec
 une note si besoin :
 
 - `(incomplete day)` : il manque des mesures ce jour-là, souvent parce que la
   journée n'est pas finie ; la valeur peut encore changer ;
-- `(ice too weak to be measured)` : il y a de la glace, trop faible pour être
-  mesurée. La source écrit alors 0, et l'intégration publie **0 cm**, pour
-  qu'une valeur plus ancienne et plus épaisse ne reste pas à l'écran ;
+- `(measured: no ice at this point)` : aucune glace mesurée, 0 cm réellement
+  mesuré, à ce point seulement ;
+- `(ice present, too weak to be measured)` : **il y a de la glace**, trop faible
+  pour être mesurée. La source écrit alors 0, et l'intégration publie **0 cm**
+  (voir plus bas) ;
 - `(too old, not current)` : trop ancien, voir plus bas.
+
+### 0 cm de glace ne veut pas dire « pas de glace »
+
+Une épaisseur de 0 a **deux sens** : pas de glace à ce point, ou de la glace bien
+présente mais trop faible pour être mesurée. Le nombre est le même : seul le
+« jour de la mesure » les distingue. Gladys ne sait pas effacer une valeur : le 0
+est donc publié aussi dans le second cas, sinon la dernière valeur, plus épaisse,
+resterait.
+
+**Ne bâtissez jamais de scène « lac libre » ni « glace sûre » sur ce nombre**,
+quel que soit le seuil. « Épaisseur = 0 » se déclenche aussi quand il y a de la
+glace.
+
+### Affichez toujours le jour à côté de la valeur
+
+Le tableau de bord montre un nombre sans sa date, et une épaisseur de glace peut
+avoir deux semaines. Dans la boîte « Appareils », choisissez les **deux**
+fonctions de l'appareil : la valeur et son « jour de la mesure » (un texte, sur sa
+propre ligne). Dans le message d'une scène, ajoutez aussi ce texte. Les deux
+lignes portent le nom de l'appareil ; vous pouvez les renommer dans la boîte.
 
 ## Configuration
 
@@ -96,33 +122,47 @@ son jour. Il ne lit le service que si une lecture est due de toute façon.
 
 - Une valeur est actuelle pendant **3 jours** pour les niveaux, les débits et la
   température de l'eau, et **14 jours** pour la glace, comptés en jours du
-  calendrier finlandais. Au-delà, elle n'est plus publiée. Gladys continue
-  d'afficher la dernière valeur reçue : le « jour de la mesure » indique alors
-  `(too old, not current)`.
+  calendrier finlandais. Au-delà, elle n'est plus publiée, et le « jour de la
+  mesure » indique `(too old, not current)`. Le tableau de bord affiche « Pas de
+  valeur récente » à la place d'un nombre reçu il y a plus de 48 heures (réglage
+  par défaut de Gladys), mais Gladys garde le dernier nombre, et une scène peut
+  encore le lire.
+- Une mesure est publiée une seule fois : ni chaque jour, ni après une
+  reconnexion. Seule une valeur encore actuelle, mais sur le point d'être masquée
+  par ces 48 heures, est rafraîchie (toutes les 46 heures) : cela ajoute un point
+  à l'historique et ne lance pas les scènes. Si vous avez raccourci le « Délai
+  avant expiration d'un état » dans les réglages de Gladys, « Pas de valeur
+  récente » peut s'afficher entre deux rafraîchissements.
 - Un champ vide, un texte, une valeur hors limites ou un jour à venir est
-  inconnu : ce n'est pas publié comme 0. Un vrai 0 (0 cm de glace, 0,0 °C)
-  l'est.
+  inconnu : ce n'est pas publié comme 0. Un vrai 0 (0,0 °C) l'est. La seule
+  exception est la glace trop faible pour être mesurée, expliquée plus haut.
 - Les valeurs que Syke signale comme peut-être fausses, ou calculées par un
   modèle, sont écartées. Les valeurs interpolées, estimées ou d'un second
   appareil sont gardées.
-- Une page d'erreur, une réponse vide ou coupée ne change rien : les appareils
-  et leurs valeurs restent.
+- Une page d'erreur, une réponse vide ou coupée ne change rien à ce qui est déjà
+  connu : les appareils et leurs valeurs restent.
+- Si l'horloge de la machine est en retard après un redémarrage, au point qu'une
+  mesure semble venir d'un jour à venir, rien n'est publié pour ce point jusqu'à
+  la prochaine lecture, qui apporte l'heure du service. Le statut le dit.
 
 ## Le statut
 
 « Connecté » tant qu'au moins un point a une valeur actuelle et que le service
 répond. Les valeurs étant journalières, une courte panne n'est pas montrée ;
-après 3 échecs de suite et 6 heures, elle l'est. Le statut liste aussi les
-points sans valeur récente, les numéros inconnus, et les points que Syke a
-retirés de sa liste : ceux-là ne sont plus lus, et leur appareil est gardé.
+après 3 échecs de suite et 6 heures, elle l'est : « non connecté » quand rien
+d'autre n'a répondu depuis (la glace et la température de l'eau ne sont lues
+qu'une fois par jour : elles ne cachent pas une panne des niveaux). Le statut
+liste aussi les points sans valeur récente, les numéros inconnus, et les points
+que Syke a retirés de sa liste : ceux-là ne sont plus lus, et leur appareil est
+gardé.
 
 ## Limites
 
 - 20 points au maximum.
 - Ni prévision, ni seuil de crue, ni neige sur la glace.
 - Pas de déclencheur de scène propre : les fonctions marchent avec les
-  déclencheurs habituels de Gladys. Ne bâtissez pas de scène « glace sûre » sur
-  l'épaisseur.
+  déclencheurs habituels de Gladys. Ne bâtissez jamais de scène « glace sûre » ni
+  « plus de glace » sur l'épaisseur.
 - Si `/data` est illisible (droits, erreur disque), le fichier n'est pas écrasé,
   il est relu toutes les 10 secondes, et la première lecture du service attend
   une heure. Le statut le dit.

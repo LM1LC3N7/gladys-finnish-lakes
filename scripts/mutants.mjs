@@ -2,8 +2,8 @@
 // Mutation check of the guards (not part of the image, not run by the CI):
 // each mutant of scripts/mutants.json is applied to its own copy of the
 // repository (in a fresh temporary directory, node_modules copied, never
-// installed), the test files are run, and the whole process group is killed at
-// the deadline. A guard whose mutant survives needs a test; a mutant must make
+// installed), the test files are run under `timeout` (a deadline outside of
+// node), and the whole process group is killed should that fail too. A guard whose mutant survives needs a test; a mutant must make
 // a test FAIL, never hang.
 // Run: node scripts/mutants.mjs [indexes, e.g. 3,7]   (one at a time; use memcap)
 // -----------------------------------------------------------------------------
@@ -20,13 +20,17 @@ const only = process.argv[2] ? new Set(process.argv[2].split(',').map(Number)) :
 const TESTS = readdirSync(join(REPO, 'test'))
   .filter((f) => f.endsWith('.test.js') && !['hygiene.test.js', 'release.test.js'].includes(f))
   .map((f) => `test/${f}`);
-const DEADLINE = 150_000;
+const DEADLINE_S = 120;
+const LAST_RESORT = (DEADLINE_S + 15) * 1000;
+/** The exit codes of `timeout`: ended (124) or killed (137) at the deadline. */
+const HUNG = new Set([124, 137]);
 
 function run(dir) {
   return new Promise((resolve) => {
     // eslint-disable-next-line no-unused-vars
     const { NODE_TEST_CONTEXT, ...env } = process.env;
-    const child = spawn(process.execPath, ['--test', '--test-timeout=30000', ...TESTS], {
+    const command = [process.execPath, '--test', '--test-timeout=30000', ...TESTS];
+    const child = spawn('timeout', ['-k', '5', String(DEADLINE_S), ...command], {
       cwd: dir,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -42,10 +46,10 @@ function run(dir) {
         // already gone
       }
       resolve({ code: 'HUNG', out });
-    }, DEADLINE);
+    }, LAST_RESORT);
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ code, out });
+      resolve({ code: HUNG.has(code) ? 'HUNG' : code, out });
     });
   });
 }

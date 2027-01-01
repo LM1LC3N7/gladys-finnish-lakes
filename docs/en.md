@@ -29,7 +29,7 @@ of the measurement.
 | `Water level – …`       | cm, in the height system named in the feature | one value per day, refined during the day             |
 | `Water flow – …`        | m³/s                                          | one value per day, refined during the day             |
 | `Water temperature – …` | °C, at the surface                            | one value per day, mostly from spring to autumn       |
-| `Ice thickness – …`     | cm, total thickness                           | about the 10th, 20th and 30th of the month, in winter |
+| `Ice thickness (…) – …` | cm, total thickness; 0 has two meanings       | about the 10th, 20th and 30th of the month, in winter |
 
 On 2027-01-01 the source listed about 950 points for the level, 460 for the
 flow, 50 for the ice and 36 for the water temperature. To follow several
@@ -40,17 +40,41 @@ correction to the national systems: the integration adds it and shows the
 level in **N2000** (the current Finnish system), or else in N60, N43, NN or
 LN, the older ones. The feature name says which: `Water level (cm, N2000)`.
 Without any known correction, it is `Water level (cm, local gauge zero)`:
-useful to follow the changes, not to compare two lakes. A lake at 76.21 m
-above sea level in N2000 shows 7621 cm.
+useful to follow the changes, not to compare two lakes. When the first answer
+of Syke gives no system for a point, the integration asks again a day later
+before it shows the level that way: such a point appears a day late. If Syke
+later gives a better system, a new feature is added and the old one stops. A
+lake at 76.21 m above sea level in N2000 shows 7621 cm.
 
 **Day of the measurement** is a text: `2026-12-31`, with a note when needed:
 
 - `(incomplete day)`: some measurements of that day are missing, often because
   the day is not over; the value may still change;
-- `(ice too weak to be measured)`: there is ice, too weak to measure. The
-  source then writes 0, and the integration publishes **0 cm**, so that an
-  older, thicker value does not stay on the screen;
+- `(measured: no ice at this point)`: 0 cm was really measured, at this point
+  only;
+- `(ice present, too weak to be measured)`: **there is ice**, too weak to
+  measure. The source then writes 0, and the integration publishes **0 cm** (see
+  below);
 - `(too old, not current)`: see below.
+
+### 0 cm of ice does not mean "no ice"
+
+An ice thickness of 0 has **two meanings**: no ice at the point, or ice that is
+there but too weak to be measured. The number is the same: only the "day of the
+measurement" tells them apart. Gladys cannot erase a value, so the 0 is
+published in the second case too: otherwise the last, thicker value would stay.
+
+**Never build a "the lake is free of ice" scene, nor an "ice is safe" scene, on
+this number**, whatever the threshold. "Thickness = 0" also runs when there is
+ice.
+
+### Always show the day next to the value
+
+The dashboard shows a number without its date, and an ice thickness may be two
+weeks old. In the "Devices" box, choose **both** features of the device: the
+value and its "day of the measurement" (a text, on its own line). In the
+message of a scene, add that text as well. Both lines carry the name of the
+device; you can rename them in the box.
 
 ## Configuration
 
@@ -88,30 +112,43 @@ day. It reads the service only when a read is due anyway.
 
 - A value is current for **3 days** for the levels, the flows and the water
   temperature, and **14 days** for the ice, counted in Finnish calendar days.
-  Past that, it is not published any more. Gladys keeps showing the last value
-  it received: the "day of the measurement" then says `(too old, not
-current)`.
+  Past that, it is not published any more, and the "day of the measurement"
+  says `(too old, not current)`. The dashboard shows "No recent value" instead
+  of a number received more than 48 hours ago (default setting of Gladys), but
+  Gladys keeps the last number, and a scene may still read it.
+- A measurement is published once: neither each day nor after a reconnection.
+  Only when a value is still current but about to be hidden by these 48 hours is
+  it refreshed (every 46 hours): this adds a point to the history and does not
+  run the scenes. If you made the "Time to expiry of a state" shorter in the
+  settings of Gladys, "No recent value" may show between two refreshes.
 - An empty field, a text, a value out of range or a day to come is unknown: it
-  is not published as 0. A real 0 (0 cm of ice, 0.0 °C) is.
+  is not published as 0. A real 0 (0.0 °C) is. The one exception is the ice too
+  weak to be measured, explained above.
 - Values that Syke flags as possibly wrong, or computed by a model, are left
   out. Interpolated, estimated and second-device values are kept.
-- An error page, an empty or a cut answer changes nothing: the devices and
-  their values stay.
+- An error page, an empty or a cut answer changes nothing to what is already
+  known: the devices and their values stay.
+- If the clock of the machine is late after a restart, so that a measurement
+  seems to come from a day to come, nothing is published for that point until
+  the next read, which brings the time of the service. The status says so.
 
 ## The status
 
 "Connected" while at least one point has a current value and the service
 answers. As the values are daily, a short failure is not shown; after 3
-failures in a row and 6 hours, it is. The status also lists the points without
-a recent value, the unknown numbers, and the points that Syke withdrew from its
-list: those are no longer read, and their device is kept.
+failures in a row and 6 hours, it is: "not connected" when nothing else has
+answered since (the ice and the water temperature are read only once a day, so
+they do not hide an outage of the levels). The status also lists the points
+without a recent value, the unknown numbers, and the points that Syke withdrew
+from its list: those are no longer read, and their device is kept.
 
 ## Limits
 
 - 20 points at most.
 - No forecast, no flood level, no snow on the ice.
 - No scene trigger of its own: the features work with the usual Gladys
-  triggers. Do not build an "ice is safe" scene on the thickness.
+  triggers. Never build an "ice is safe" nor a "no more ice" scene on the
+  thickness.
 - If `/data` cannot be read (permissions, disk error), the file is not
   overwritten, it is read again every 10 seconds, and the first read of the
   service waits an hour. The status says so.

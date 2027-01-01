@@ -12,7 +12,8 @@
 //   in that system is the value read on the gauge plus `offset`, in cm.
 // A reading:  { day, value, note }: `day` the Finnish calendar day
 //   ("2026-12-31"), `note` null, 'incomplete' (some values of the day are
-//   missing) or 'weak' (ice in sight, too weak to be measured).
+//   missing), 'weak' (ice in sight, too weak to be measured: the value is 0
+//   but there IS ice) or 'none' (0 cm measured: no ice at this point).
 // -----------------------------------------------------------------------------
 
 import {
@@ -119,12 +120,21 @@ export const ageInDays = (day, now) =>
 export const dayBefore = (now, days) =>
   new Date(Date.parse(`${finnishDay(now)}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 
-/** A reading recent enough to be published as current (`now` on the clock of the source). */
-export function isFresh(quantity, reading, now) {
-  if (!reading) return false;
+/**
+ * How a reading stands at `now` (the clock of the source): 'current', 'old',
+ * or 'ahead' when its day is still to come. Such a day is never stored (see
+ * parseReadings), so 'ahead' means that the clock went back since (a machine
+ * restarted without a battery): its age is unknown, not "too old".
+ */
+export function standingOf(quantity, reading, now) {
   const age = ageInDays(reading.day, now);
-  return age >= 0 && age <= QUANTITIES.get(quantity).freshDays;
+  if (age < 0) return 'ahead';
+  return age <= QUANTITIES.get(quantity).freshDays ? 'current' : 'old';
 }
+
+/** A reading recent enough to be published as current. */
+export const isFresh = (quantity, reading, now) =>
+  Boolean(reading) && standingOf(quantity, reading, now) === 'current';
 
 // --- The points --------------------------------------------------------------------
 
@@ -187,6 +197,12 @@ export function parseDatums(rows, ids) {
   return datums;
 }
 
+const SYSTEM_RANK = [...DATUMS.values(), FEATURES.LEVEL_LOCAL];
+
+/** Is this height system at least as good as the known one (N2000 first, the local zero last)? */
+export const asGoodAs = (datum, known) =>
+  SYSTEM_RANK.indexOf(datum.key) <= SYSTEM_RANK.indexOf(known.key);
+
 /** Kilometres between two places. */
 export function distanceKm(a, b) {
   const rad = (x) => (x * Math.PI) / 180;
@@ -240,6 +256,7 @@ export function parseReadings(quantity, rows, ids, now, tally = {}) {
       const flag = own(row, 'Lippu_Id');
       if (flag !== ICE_TOTAL && flag !== ICE_WEAK) continue;
       if (flag === ICE_WEAK) note = 'weak';
+      else if (value === 0) note = 'none';
     } else if (quantity !== 'temperature') {
       const flag = own(row, 'Lippu_id') ?? null;
       if (!PUBLISHED_FLAGS.has(flag)) {
@@ -252,6 +269,7 @@ export function parseReadings(quantity, rows, ids, now, tally = {}) {
     // Two rows of the same day (ice only): "too weak" wins over a thickness.
     if (!kept || day > kept.day || (day === kept.day && note === 'weak')) {
       // The source writes 0 with "too weak to be measured"; any other number would contradict it.
+      // The 0 is published on purpose (TODO.md, "Ice too weak"): the names and the text say it.
       readings.set(id, { day, value: note === 'weak' ? 0 : value, note });
     }
   }
@@ -306,7 +324,7 @@ export const FEATURE_DEFS = new Map([
   [
     FEATURES.ICE,
     {
-      name: 'Ice thickness (cm), not a safety advice',
+      name: 'Ice thickness (cm; 0 = no ice or ice too weak to measure), not a safety advice',
       category: CAT.DISTANCE_SENSOR,
       type: TYPES.SENSOR.DECIMAL,
       unit: UNITS.CM,
@@ -332,7 +350,9 @@ const LABELS = {
   level: 'Water level',
   flow: 'Water flow',
   temperature: 'Water temperature',
-  ice: 'Ice thickness',
+  // Gladys shows the name of the device, not of the feature, in the dashboard and in the scenes
+  // when a device has one feature of a type: the two meanings of 0 are said here too.
+  ice: 'Ice thickness (0 = no ice or too weak to measure)',
 };
 
 /** The device name: what is measured and where (never a brand). */
@@ -349,25 +369,44 @@ export const valueKey = (quantity, datum) =>
 export const publishedValue = (quantity, reading, datum) =>
   quantity === 'level' ? round(reading.value + datum.offset) : reading.value;
 
-/** The text of the "day of the measurement": it says when the value is not current. */
-export function observedText(reading, fresh) {
-  if (!fresh) return `${reading.day} (too old, not current)`;
-  if (reading.note === 'weak') return `${reading.day} (ice too weak to be measured)`;
-  if (reading.note === 'incomplete') return `${reading.day} (incomplete day)`;
-  return reading.day;
+const REMARKS = {
+  weak: {
+    en: 'ice present, too weak to be measured',
+    fr: 'glace présente, trop faible pour être mesurée',
+  },
+  none: { en: 'measured: no ice at this point', fr: 'mesuré : aucune glace à ce point' },
+  incomplete: { en: 'incomplete day', fr: 'journée incomplète' },
+  old: { en: 'too old, not current', fr: 'trop ancien, non actuel' },
+  ahead: {
+    en: 'day to come: the clock of this machine looks late',
+    fr: "jour à venir : l'horloge de cette machine semble en retard",
+  },
+};
+
+/**
+ * The text of the "day of the measurement": what the value means, and when it
+ * is not current. Both are kept: a 0 that grows old still says which 0 it is.
+ */
+export function observedText(reading, standing, lang = 'en') {
+  const remarks = [REMARKS[reading.note], REMARKS[standing]].filter(Boolean).map((r) => r[lang]);
+  return remarks.length > 0 ? `${reading.day} (${remarks.join('; ')})` : reading.day;
 }
 
 /**
  * The states of a point at `now` (source clock): its value while it is
- * current (else absent, never 0), and the day it was measured.
+ * current (else absent, never 0), and the day it was measured. Nothing at all
+ * for a day to come: the clock is wrong, so the age is unknown.
  */
 export function valuesOf(point, reading, datum, now) {
   const values = new Map();
   const key = valueKey(point.quantity, datum);
   if (!reading || !key) return values;
-  const fresh = isFresh(point.quantity, reading, now);
-  if (fresh) values.set(key, { state: publishedValue(point.quantity, reading, datum) });
-  values.set(FEATURES.OBSERVED, { text: observedText(reading, fresh) });
+  const standing = standingOf(point.quantity, reading, now);
+  if (standing === 'ahead') return values;
+  if (standing === 'current') {
+    values.set(key, { state: publishedValue(point.quantity, reading, datum) });
+  }
+  values.set(FEATURES.OBSERVED, { text: observedText(reading, standing) });
   return values;
 }
 
@@ -403,7 +442,7 @@ export function deviceOf(gladys, point, keys) {
   };
 }
 
-/** The states of a point for publishChangedStates. */
+/** The states of a point, in the format of the host API. */
 export function statesOf(gladys, id, values) {
   const ids = idsOf(gladys, id);
   return [...values.entries()].map(([key, value]) => ({

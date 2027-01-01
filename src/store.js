@@ -7,6 +7,7 @@
 //   attempted the points already asked for
 //   points    the configured points, readings their last value, datums the
 //             height systems of the level points
+//   no_system the level points the source gave no height system for, since when
 //   list      every point that measures (search), compact
 //   known     the features each device ever declared
 //
@@ -212,7 +213,7 @@ export class FileStore {
 export const READ_KEYS = ['list', 'datums', ...QUANTITIES.keys()];
 
 const MAX_KEPT = 4 * MAX_POINTS;
-const NOTES = new Set([null, 'weak', 'incomplete']);
+const NOTES = new Set([null, 'weak', 'none', 'incomplete']);
 const LEVEL_KEYS = new Set([...DATUMS.values(), FEATURES.LEVEL_LOCAL]);
 
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -263,6 +264,7 @@ export function emptyState() {
     points: new Map(),
     readings: new Map(),
     datums: new Map(),
+    noSystem: new Map(),
     list: new Map(),
     known: new Map(),
   };
@@ -312,6 +314,10 @@ export function loadState(raw, now) {
       state.datums.set(id, { key: d.key, offset: d.offset });
     }
   }
+  for (const [id, since] of entries(raw.no_system)) {
+    const at = instant(since, now);
+    if (at) state.noSystem.set(id, at);
+  }
   for (const [id, keys] of entries(raw.known)) {
     state.known.set(id, new Set(list(keys, 20).filter((k) => FEATURE_DEFS.has(k))));
   }
@@ -328,6 +334,7 @@ export function saveState(state) {
     points: [...state.points.values()].map(packPoint),
     readings: [...state.readings],
     datums: [...state.datums],
+    no_system: [...state.noSystem],
     list: [...state.list.values()].map(packPoint),
     known: [...state.known].map(([id, keys]) => [id, [...keys]]),
   };

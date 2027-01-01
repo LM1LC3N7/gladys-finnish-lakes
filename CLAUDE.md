@@ -55,9 +55,13 @@ Rules of this integration (see TODO.md "Decisions"):
   scene or text, the warning stays everywhere the value is shown.
 - Every wait and pause runs on the monotonic clock; the wall clock only dates
   /data and the age of the data (corrected by the server's `Date`).
+- A measurement Gladys holds is never sent again as new: an identical state runs
+  the scenes again. Only `sendStates` publishes.
 - Never read faster than the schedule of each table; each attempt is written to
   /data before its call.
-- A stale, missing or unreadable value is unknown, never 0. A level is never
+- A stale, missing or unreadable value is unknown, never 0. One exception, on
+  purpose: the ice too weak to be measured is 0 (TODO.md says why), and every
+  name and text must keep saying that 0 is not "no ice". A level is never
   published without its height system.
 - No brand where the integration names itself (store name, devices, features);
   the name of Syke only credits the source.

@@ -32,7 +32,8 @@ export function memoryLogger() {
 }
 
 /**
- * options: `config`, `fs` (/data), `houses`, `created` (the user creates every
+ * options: `config`, `fs` (/data), `houses`, `devices` (already created in
+ * Gladys before the start), `created` (the user creates every
  * discovered device after the start), `wallShift` (an error of the container
  * clock, ms), `random` (the share of the spreading), `configure(svc)` before
  * the start.
@@ -41,6 +42,7 @@ export async function setup({
   config = {},
   fs = memFs(),
   houses = [],
+  devices = [],
   created = true,
   wallShift = 0,
   start = NOON,
@@ -51,7 +53,12 @@ export async function setup({
   const logger = memoryLogger();
   const svc = installService(() => clock.now());
   configure(svc);
-  const gladys = createFakeGladys({ config: { points: '10, 20, 30, 40', ...config }, houses });
+  const gladys = createFakeGladys({
+    config: { points: '10, 20, 30, 40', ...config },
+    houses,
+    devices,
+  });
+  storeStates(gladys.fake, clock.now);
   const timers = clock.timers;
   const store = new FileStore({ fs, timers, monotonic: clock.monotonic, logger });
   const app = new LakesApp({
@@ -73,6 +80,35 @@ export async function setup({
     await settle(h);
   }
   return h;
+}
+
+/**
+ * The fake Gladys forgets the states it receives; the core writes them in its
+ * devices (device.saveState.js, saveHistoricalState.js, saveStringState.js)
+ * and gives them back at the next connection.
+ */
+function storeStates(fake, now) {
+  const route = fake.route.bind(fake);
+  fake.route = (method, path, body) => {
+    const answer = route(method, path, body);
+    if (`${method} ${path}` !== 'POST /state') return answer;
+    const features = fake.devices.flatMap((d) => d.features);
+    for (const { device_feature_external_id: id, state, text, created_at: at } of body.states) {
+      const feature = features.find((f) => f.external_id === id);
+      if (!feature) continue;
+      if (text !== undefined) feature.last_value_string = text;
+      else feature.last_value = state;
+      feature.last_value_changed = at ?? new Date(now()).toISOString();
+    }
+    return answer;
+  };
+}
+
+/** Gladys goes away and comes back: the SDK reads the devices again, then "connected". */
+export async function reconnect(h) {
+  await h.gladys.disconnect();
+  await finish(h, h.gladys.connect());
+  await settle(h);
 }
 
 /** Move the virtual clock on, second by second, until `promise` settles (bounded). */
@@ -107,6 +143,12 @@ export const action = async (h, key, fields) =>
 /** The last state published for a feature of a point. */
 export const lastOf = (h, id, key) =>
   h.gladys.fake.lastState(h.gladys.externalIds('point', String(id)).feature(key));
+
+/** Every state published for a feature of a point, in order. */
+export const sentOf = (h, id, key) =>
+  h.gladys.fake.states.filter(
+    (s) => s.device_feature_external_id === h.gladys.externalIds('point', String(id)).feature(key),
+  );
 
 export const status = (h) => h.gladys.fake.connectionStatus;
 

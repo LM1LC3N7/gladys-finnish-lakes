@@ -110,8 +110,8 @@
   {
     "name": "a future reading is fresh",
     "file": "src/model.js",
-    "from": "return age >= 0 && age <=",
-    "to": "return age <="
+    "from": "if (age < 0) return 'ahead';",
+    "to": ""
   },
   {
     "name": "no freshness limit",
@@ -176,14 +176,14 @@
   {
     "name": "too old published",
     "file": "src/model.js",
-    "from": "if (fresh) values.set(key,",
-    "to": "values.set(key,"
+    "from": "if (standing === 'current') {",
+    "to": "if (true) {"
   },
   {
     "name": "too old not said",
     "file": "src/model.js",
-    "from": "if (!fresh) return",
-    "to": "if (false) return"
+    "from": "[REMARKS[reading.note], REMARKS[standing]]",
+    "to": "[REMARKS[reading.note]]"
   },
   {
     "name": "a point of another request accepted",
@@ -270,10 +270,10 @@
     "to": "true"
   },
   {
-    "name": "a vanished height system replaces the known one",
+    "name": "a worse height system replaces the known one",
     "file": "src/app.js",
-    "from": "rows.some((row) => row?.Paikka_Id === id) || !this.state.datums.has(id)",
-    "to": "true"
+    "from": "known ? !asGoodAs(datum, known) :",
+    "to": "known ? false :"
   },
   {
     "name": "a withdrawn point still read",
@@ -364,5 +364,245 @@
     "file": "src/store.js",
     "from": "day && value !== null && NOTES.has(r.note)",
     "to": "day"
+  },
+  {
+    "name": "the feature name hides the second meaning of 0",
+    "file": "src/model.js",
+    "from": "(cm; 0 = no ice or ice too weak to measure)",
+    "to": "(cm)"
+  },
+  {
+    "name": "the device name hides the second meaning of 0",
+    "file": "src/model.js",
+    "from": "'Ice thickness (0 = no ice or too weak to measure)'",
+    "to": "'Ice thickness'"
+  },
+  {
+    "name": "a measured 0 not told from weak ice",
+    "file": "src/model.js",
+    "from": "else if (value === 0) note = 'none';",
+    "to": ""
+  },
+  {
+    "name": "an old 0 no longer says which one",
+    "file": "src/model.js",
+    "from": "[REMARKS[reading.note], REMARKS[standing]]",
+    "to": "[standing === 'old' ? null : REMARKS[reading.note], REMARKS[standing]]"
+  },
+  {
+    "name": "a day to come published",
+    "file": "src/model.js",
+    "from": "if (standing === 'ahead') return values;",
+    "to": ""
+  },
+  {
+    "name": "a late clock not explained",
+    "file": "src/app.js",
+    "from": "if (ahead.length > 0)",
+    "to": "if (false)"
+  },
+  {
+    "name": "an unchanged value sent again as new",
+    "file": "src/app.js",
+    "from": "if (held.value !== value) {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "what Gladys holds ignored at a reconnection",
+    "file": "src/app.js",
+    "from": "value: isText ? feature.last_value_string : feature.last_value,",
+    "to": "value: undefined,"
+  },
+  {
+    "name": "the acceptance not remembered",
+    "file": "src/app.js",
+    "from": "this.accepted.set(feature, { value, at: now })",
+    "to": "void now"
+  },
+  {
+    "name": "a current value left to expire",
+    "file": "src/app.js",
+    "from": "!(now - held.at < KEEP_ALIVE)",
+    "to": "false"
+  },
+  {
+    "name": "the refresh runs the scenes",
+    "file": "src/app.js",
+    "from": ", created_at: new Date(now).toISOString() };",
+    "to": " };"
+  },
+  {
+    "name": "a text refreshed for nothing",
+    "file": "src/app.js",
+    "from": "} else if (!isText && ",
+    "to": "} else if ("
+  },
+  {
+    "name": "refresh after the 48 h of the dashboard",
+    "file": "src/constants.js",
+    "from": "KEEP_ALIVE = 46 * HOUR",
+    "to": "KEEP_ALIVE = 49 * HOUR"
+  },
+  {
+    "name": "states of devices not created",
+    "file": "src/app.js",
+    "from": "if (!feature) continue;",
+    "to": "if (!feature) {\n        sent.push({ feature: {}, value: null, state });\n        continue;\n      }"
+  },
+  {
+    "name": "local zero believed at the first answer",
+    "file": "src/app.js",
+    "from": "if (datum.key !== FEATURES.LEVEL_LOCAL) return true;",
+    "to": "return true;"
+  },
+  {
+    "name": "a point without a system asked for again a week later",
+    "file": "src/app.js",
+    "from": "if (key === 'datums' && this.withoutDatum().length > 0) return DAILY_INTERVAL;",
+    "to": ""
+  },
+  {
+    "name": "the wait for a system starts again at a restart",
+    "file": "src/app.js",
+    "from": "if (!this.noSystem.has(id)) this.noSystem.set(id, this.monoOf(at));",
+    "to": ""
+  },
+  {
+    "name": "the wait for a system not explained",
+    "file": "src/app.js",
+    "from": "if (noSystem.length > 0)",
+    "to": "if (false)"
+  },
+  {
+    "name": "an outage hidden by the daily tables",
+    "file": "src/app.js",
+    "from": "|| this.lastOkMono < since",
+    "to": ""
+  },
+  {
+    "name": "one broken table is an outage",
+    "file": "src/app.js",
+    "from": "|| this.lastOkMono < since",
+    "to": "|| true"
+  },
+  {
+    "name": "last answer forgotten at a restart",
+    "file": "src/app.js",
+    "from": "if (r.ok) this.noteValuesOk(key, this.monoOf(r.at));",
+    "to": ""
+  },
+  {
+    "name": "a start after stop",
+    "file": "src/app.js",
+    "from": "    if (this.stopped) return;\n    this.pause();",
+    "to": "    this.stopped = false;\n    this.pause();"
+  },
+  {
+    "name": "a refused configuration retried after stop",
+    "file": "src/app.js",
+    "from": "    } catch (err) {\n      if (this.stopped) return;\n",
+    "to": "    } catch (err) {\n"
+  },
+  {
+    "name": "no HTTP deadline",
+    "file": "src/http.js",
+    "from": "signal: AbortSignal.timeout(HTTP_TIMEOUT),",
+    "to": ""
+  },
+  {
+    "name": "HTTP deadline of 5 minutes",
+    "file": "src/constants.js",
+    "from": "HTTP_TIMEOUT = 30_000",
+    "to": "HTTP_TIMEOUT = 300_000"
+  },
+  {
+    "name": "an outage after a single failure",
+    "file": "src/app.js",
+    "from": "last.failures >= OUTAGE_FAILURES",
+    "to": "last.failures >= 1"
+  },
+  {
+    "name": "disconnected does not stop the reads",
+    "file": "src/wiring.js",
+    "from": "gladys.on('disconnected', () => app.pause());",
+    "to": ""
+  },
+  {
+    "name": "features of created devices dropped when /data is lost",
+    "file": "src/app.js",
+    "from": "new Set([...known, ...this.createdKeys(id)])",
+    "to": "new Set([...known])"
+  },
+  {
+    "name": "ice asked for over 9 days only",
+    "file": "src/constants.js",
+    "from": "freshDays: 14, windowDays: 20",
+    "to": "freshDays: 14, windowDays: 9"
+  },
+  {
+    "name": "an overtaken start keeps its timer",
+    "file": "src/app.js",
+    "from": "    if (generation !== this.generation) {\n      return;\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "/data read late wins over the reads of the process",
+    "file": "src/app.js",
+    "from": "if (this.reads.has(key)) continue;",
+    "to": ""
+  },
+  {
+    "name": "/data read late wins over the readings of the process",
+    "file": "src/app.js",
+    "from": "if (!s[field].has(id)) s[field].set(id, value);",
+    "to": "s[field].set(id, value);"
+  },
+  {
+    "name": "declared features not written",
+    "file": "src/app.js",
+    "from": "if (known !== JSON.stringify(saveState(this.state).known)) await this.save();",
+    "to": ""
+  },
+  {
+    "name": "two searches read the list twice",
+    "file": "src/app.js",
+    "from": "if (!this.stopped && due()) await",
+    "to": "if (!this.stopped) await"
+  },
+  {
+    "name": "any server Date believed",
+    "file": "src/app.js",
+    "from": "Math.abs(skew) <= MAX_SKEW ? skew : 0",
+    "to": "skew"
+  },
+  {
+    "name": "no gap between two calls",
+    "file": "src/app.js",
+    "from": "if (calls > 0) await this.sleep(CALL_GAP).catch(() => {});",
+    "to": ""
+  },
+  {
+    "name": "gap of 100 ms",
+    "file": "src/constants.js",
+    "from": "CALL_GAP = 1_000",
+    "to": "CALL_GAP = 100"
+  },
+  {
+    "name": "flag 116 left out",
+    "file": "src/constants.js",
+    "from": "109, 111, 115, 116]",
+    "to": "109, 111, 115]"
+  },
+  {
+    "name": "distance without the latitude",
+    "file": "src/model.js",
+    "from": "Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin",
+    "to": "Math.sin"
+  },
+  {
+    "name": "distance halved",
+    "file": "src/model.js",
+    "from": "return 2 * 6371",
+    "to": "return 6371"
   }
 ]

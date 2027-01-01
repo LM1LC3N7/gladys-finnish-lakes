@@ -16,8 +16,8 @@
 - [ ] The dataset page on avoindata.suomi.fi refuses robots (403) and was not
       read; the licence comes from the page of Syke (and a search result of the
       dataset page that says the same).
-- [ ] The meaning of an ice thickness of 0 with flag 41 (1,485 rows since the
-      start of the table): taken as "measured, no ice".
+- [ ] An ice thickness of 0 with flag 41 (total thickness, 1,485 rows since the
+      start of the table) is read as "0 measured, no ice at this point".
 
 ## Ideas
 
@@ -49,16 +49,25 @@
   interface), N2000 first. One feature per system: two systems are never mixed
   in one history. Without an answer of `VedenkTasoTieto` a level is not
   published; with an answer that has no system (70 of 950 points), local zero.
-  A system that vanishes from a later answer does not replace the known one.
+  A known system is only replaced by itself or a better one. An answer without
+  any system looks like an answer with a hole: the local zero is taken after a
+  second one, a day later at least (the level waits meanwhile).
   Checked by hand: Saimaa 7621 cm, Näsijärvi 9572 cm N2000.
 - **Ice: not one value per day**, as the lot brief said, but about three per
   month (10th, 20th, 30th), entered up to 2 days later: current for 14 days,
   asked for over 20 days, read once a day.
 - **Ice too weak (flag 43)**: the source writes 0 (checked: no other value in
-  the whole table). Published as 0 with the text "ice too weak to be measured".
-  "Unknown" would leave an older, thicker value on the dashboard, the dangerous
-  side. No threshold, no "safe ice" scene, a warning in the feature name, the
-  docs, the manifest and both buttons.
+  the whole table), but it means "there is ice". **Accepted exception to the rule
+  "a text is never published as the measurement 0"**: Gladys cannot erase a
+  value, so publishing nothing would leave an older, thicker value to the
+  scenes (and for up to 48 hours on the dashboard), the dangerous side. In
+  return, 0 must not read as "no ice": the name of the feature and the name of
+  the device give both meanings (Gladys shows the name of the device when a
+  feature is the only one of its type, `front/src/utils/device.js`), the text
+  says "ice present, too weak to be measured" or "measured: no ice at this
+  point" (flag 41), and keeps saying it once too old; the docs forbid a "free
+  lake" as well as a "safe ice" scene. No threshold; the warning is in the
+  feature name, the docs, the manifest and both buttons.
 - **Ice as `distance-sensor`** (cm): the core has no thickness category;
   `level-sensor` is a liquid depth.
 - **Flow as `flow-sensor` in m³/s**: in the core since 5.3.2, hence
@@ -68,17 +77,36 @@
 - **Flags**: published: none, 1, 3, 99, 108, 109, 111, 115, 116. Left out: 4
   (possibly wrong), 101-107 (model), 2 and any other. Since November 2026 only
   none, 1, 2 (2 rows), 108, 115 and 116 were seen.
-- **Too old**: the "day of the measurement" text says it on the device, since
-  Gladys keeps showing the last value received.
+- **Too old**: the "day of the measurement" text says it on the device. The
+  dashboard hides a number after 48 hours, but the scenes still read it.
+- **Date next to the value**: the dashboard draws a number and its unit, nothing
+  else, so the date cannot be on the same line. It is the second feature, on its
+  own line; the docs ask to show both. Not put in a name: a name that changes
+  would mark the device "to update" at each measurement.
+- **Day to come after a restart**: the clock is late, nothing is published for the
+  point until the next read. The gap with the server's clock is not kept in
+  /data: a clock set right meanwhile would make it wrong.
 - **Failures**: each table backs off alone (10 minutes doubling up to its
   interval); two tables in a row without an answer from the host (network, 5xx)
   end the round and the tables left wait too. Only a 429, or a 5xx with a
   Retry-After, pauses everything. Shown after 3 failures and 6 hours (values
-  are daily); at once when no value is current.
+  are daily); at once when no value is current. Not connected when no table of
+  values has answered since the failing one started to fail: the tables read
+  once a day must not hide an outage. Cost: a table failing alone may show "not
+  connected" until the next read of another one.
 - **Spreading**: up to 10 % added to each delay, drawn at each start.
 - **/data unreadable**: the first read waits an hour (the last one is unknown).
 - **House location** (`location: true`): only for the distances of the search,
   computed in the container; never stored nor logged. Refused: search by name.
-- **Heartbeat** of a day for unchanged values, the step of the source.
+- **No heartbeat, a refresh every 46 hours**: the core treats an identical state
+  as a new one (`device.saveState.js`: a point in the history, scenes run), so a
+  value it holds is not sent again, each day or at a reconnection; the SDK gives
+  the last values of its database (`gladys.devices`). But the dashboard hides a
+  number older than 48 hours (`device.get.js`) while an ice thickness is current
+  for 14 days: still current and unchanged, it is refreshed every 46 hours with a
+  `created_at`, which the core stores without running the scenes
+  (`device.saveHistoricalState.js`). What remains: a history point per 46 hours.
+  Two measurements in a row with the same number are one value: only the day
+  changes.
 - **ws 8.23.4** in the lock (the template has 8.21.1); `.github/workflows`
   untouched.
