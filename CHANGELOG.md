@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-01
+
 ### Added
 
 - First version: the water level (in the height system N2000 when known), the
@@ -24,4 +26,5 @@ the notes of the version's GitHub Release.
 - The "Search points" button (by name, or the nearest to the house) and the
   "Test the points" button.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-finnish-lakes/commits/main
+[Unreleased]: https://github.com/LM1LC3N7/gladys-finnish-lakes/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-finnish-lakes/releases/tag/v0.1.1
