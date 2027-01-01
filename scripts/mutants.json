@@ -1,0 +1,368 @@
+[
+  {
+    "name": "a running pause does not stop a call",
+    "file": "src/client.js",
+    "from": "if (this.pausedUntil()) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "a 429 does not pause",
+    "file": "src/client.js",
+    "from": "if (status === 429 || (",
+    "to": "if (("
+  },
+  {
+    "name": "a 5xx with Retry-After does not pause",
+    "file": "src/client.js",
+    "from": "(status >= 500 && retryAfterMs !== undefined)",
+    "to": "false"
+  },
+  {
+    "name": "a 5xx without Retry-After pauses the host",
+    "file": "src/client.js",
+    "from": "status >= 500 && retryAfterMs !== undefined",
+    "to": "status >= 500"
+  },
+  {
+    "name": "Retry-After ignored",
+    "file": "src/client.js",
+    "from": "retryAfterMs ?? growing",
+    "to": "growing"
+  },
+  {
+    "name": "no 6 h cap on a pause",
+    "file": "src/client.js",
+    "from": "Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, retryAfterMs ?? growing))",
+    "to": "Math.max(PAUSE_MIN, retryAfterMs ?? growing)"
+  },
+  {
+    "name": "no 1 min floor on a pause",
+    "file": "src/client.js",
+    "from": "Math.max(PAUSE_MIN, retryAfterMs ?? growing)",
+    "to": "(retryAfterMs ?? growing)"
+  },
+  {
+    "name": "the pause does not grow",
+    "file": "src/client.js",
+    "from": "PAUSE_BASE * 2 ** (streak - 1)",
+    "to": "PAUSE_BASE"
+  },
+  {
+    "name": "an answer does not lift the pause",
+    "file": "src/client.js",
+    "from": "      this.pause = null;\n",
+    "to": "\n"
+  },
+  {
+    "name": "the table of the answer is not checked",
+    "file": "src/client.js",
+    "from": "!metadata.split('#')[1]?.startsWith(name)",
+    "to": "false"
+  },
+  {
+    "name": "an incomplete list is accepted",
+    "file": "src/client.js",
+    "from": "if (answer.rows.length === 0) break;",
+    "to": "if (answer.rows.length === 0) return rows;"
+  },
+  {
+    "name": "an empty list is accepted",
+    "file": "src/client.js",
+    "from": "|| count <= 0",
+    "to": "|| count < 0"
+  },
+  {
+    "name": "streamed body unbounded",
+    "file": "src/http.js",
+    "from": "if (size > maxBytes) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "announced body unbounded",
+    "file": "src/http.js",
+    "from": "if (Number.isFinite(announced) && announced > maxBytes) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "redirections followed",
+    "file": "src/http.js",
+    "from": "redirect: 'error'",
+    "to": "redirect: 'follow'"
+  },
+  {
+    "name": "empty text read as 0",
+    "file": "src/model.js",
+    "from": "/^-?[0-9]{1,9}(\\.[0-9]{1,9})?$/.test(value)",
+    "to": "true"
+  },
+  {
+    "name": "no plausible range",
+    "file": "src/model.js",
+    "from": "value !== null && value >= min && value <= max",
+    "to": "value !== null"
+  },
+  {
+    "name": "a day to come accepted",
+    "file": "src/model.js",
+    "from": "|| ageInDays(day, now) < 0) continue",
+    "to": "|| false) continue"
+  },
+  {
+    "name": "a future reading is fresh",
+    "file": "src/model.js",
+    "from": "return age >= 0 && age <=",
+    "to": "return age <="
+  },
+  {
+    "name": "no freshness limit",
+    "file": "src/model.js",
+    "from": "age <= QUANTITIES.get(quantity).freshDays",
+    "to": "true"
+  },
+  {
+    "name": "days counted in UTC",
+    "file": "src/model.js",
+    "from": "  timeZone: TIME_ZONE,\n",
+    "to": "  timeZone: 'UTC',\n"
+  },
+  {
+    "name": "flags ignored",
+    "file": "src/model.js",
+    "from": "if (!PUBLISHED_FLAGS.has(flag)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "any ice flag is the thickness",
+    "file": "src/model.js",
+    "from": "if (flag !== ICE_TOTAL && flag !== ICE_WEAK) continue;",
+    "to": ""
+  },
+  {
+    "name": "weak ice keeps its number",
+    "file": "src/model.js",
+    "from": "value: note === 'weak' ? 0 : value",
+    "to": "value"
+  },
+  {
+    "name": "weak ice does not win on the same day",
+    "file": "src/model.js",
+    "from": "(day === kept.day && note === 'weak')",
+    "to": "false"
+  },
+  {
+    "name": "weak ice not said",
+    "file": "src/model.js",
+    "from": "if (flag === ICE_WEAK) note = 'weak';",
+    "to": ""
+  },
+  {
+    "name": "the oldest day wins",
+    "file": "src/model.js",
+    "from": "day > kept.day",
+    "to": "day < kept.day"
+  },
+  {
+    "name": "height correction not added",
+    "file": "src/model.js",
+    "from": "round(reading.value + datum.offset)",
+    "to": "round(reading.value)"
+  },
+  {
+    "name": "N2000 not preferred",
+    "file": "src/model.js",
+    "from": "[...DATUMS.keys()].find(",
+    "to": "[...DATUMS.keys()].reverse().find("
+  },
+  {
+    "name": "too old published",
+    "file": "src/model.js",
+    "from": "if (fresh) values.set(key,",
+    "to": "values.set(key,"
+  },
+  {
+    "name": "too old not said",
+    "file": "src/model.js",
+    "from": "if (!fresh) return",
+    "to": "if (false) return"
+  },
+  {
+    "name": "a point of another request accepted",
+    "file": "src/model.js",
+    "from": "if (!wanted.has(id) ||",
+    "to": "if ("
+  },
+  {
+    "name": "list read at every restart",
+    "file": "src/app.js",
+    "from": "      if (this.reads.has(key)) continue;\n",
+    "to": "      if (key) continue;\n"
+  },
+  {
+    "name": "attempt not saved before the call",
+    "file": "src/app.js",
+    "from": "    await this.save();\n    let kind = null;",
+    "to": "    let kind = null;"
+  },
+  {
+    "name": "no backoff growth",
+    "file": "src/app.js",
+    "from": "RETRY_BASE * 2 ** Math.min(20, last.failures - 1)",
+    "to": "RETRY_BASE"
+  },
+  {
+    "name": "backoff past the interval",
+    "file": "src/app.js",
+    "from": "Math.min(wait, interval) * this.stretch",
+    "to": "wait * this.stretch"
+  },
+  {
+    "name": "no spreading",
+    "file": "src/app.js",
+    "from": "this.stretch = 1 + JITTER * random()",
+    "to": "this.stretch = 1"
+  },
+  {
+    "name": "unread points wait the whole interval",
+    "file": "src/app.js",
+    "from": "this.hasUnread(key) ? MIN_READ_GAP : interval * this.stretch",
+    "to": "interval * this.stretch"
+  },
+  {
+    "name": "unreadable /data: read at once",
+    "file": "src/app.js",
+    "from": "? this.bootMono + BLIND_WAIT : -Infinity",
+    "to": "? -Infinity : -Infinity"
+  },
+  {
+    "name": "outage shown without the delay",
+    "file": "src/app.js",
+    "from": "this.monotonic() - last.sinceMono >= OUTAGE_AFTER",
+    "to": "true"
+  },
+  {
+    "name": "outage never shown",
+    "file": "src/app.js",
+    "from": "last.failures >= OUTAGE_FAILURES &&",
+    "to": "false &&"
+  },
+  {
+    "name": "connected during an outage",
+    "file": "src/app.js",
+    "from": "fresh > 0 && !outage",
+    "to": "fresh > 0"
+  },
+  {
+    "name": "connected without a current value",
+    "file": "src/app.js",
+    "from": "fresh > 0 && !outage",
+    "to": "!outage"
+  },
+  {
+    "name": "the round goes on when the host is down",
+    "file": "src/app.js",
+    "from": "if (hostFailures >= MAX_HOST_FAILURES) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "an older day replaces a newer one",
+    "file": "src/app.js",
+    "from": "(!kept || reading.day >= kept.day)",
+    "to": "true"
+  },
+  {
+    "name": "a vanished height system replaces the known one",
+    "file": "src/app.js",
+    "from": "rows.some((row) => row?.Paikka_Id === id) || !this.state.datums.has(id)",
+    "to": "true"
+  },
+  {
+    "name": "a withdrawn point still read",
+    "file": "src/app.js",
+    "from": "(id) => this.state.list.has(id) && this.state.list.get(id).quantity === quantity",
+    "to": "(id) => this.state.points.get(id)?.quantity === quantity"
+  },
+  {
+    "name": "an unusable list replaces the known one",
+    "file": "src/app.js",
+    "from": "if (points.size === 0) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "nothing pruned",
+    "file": "src/app.js",
+    "from": "if (!keep.has(id)) map.delete(id)",
+    "to": "if (false) map.delete(id)"
+  },
+  {
+    "name": "more than 20 points read",
+    "file": "src/app.js",
+    "from": "this.config.ids.slice(0, MAX_POINTS)",
+    "to": "this.config.ids.slice()"
+  },
+  {
+    "name": "server Date ignored",
+    "file": "src/app.js",
+    "from": "this.skew = Math.abs(skew) <= MAX_SKEW ? skew : 0;",
+    "to": ""
+  },
+  {
+    "name": "a call after stop",
+    "file": "src/app.js",
+    "from": "if (this.stopped) throw new SykeError('network', 'stopped');",
+    "to": ""
+  },
+  {
+    "name": "no retry of getConfig",
+    "file": "src/app.js",
+    "from": "this.retryTimer = this.timers.setTimeout(() => {\n        this.retryTimer = undefined;\n        return this.connect(loadConfig)",
+    "to": "this.retryTimer = this.timers.setTimeout(() => {\n        this.retryTimer = undefined;\n        return Promise.resolve()"
+  },
+  {
+    "name": "search ignores the irregular mark",
+    "file": "src/app.js",
+    "from": "p.quantity === quantity && !p.irregular",
+    "to": "p.quantity === quantity"
+  },
+  {
+    "name": "known features forgotten",
+    "file": "src/app.js",
+    "from": "new Set([...known, ...this.createdKeys(id)])",
+    "to": "new Set([...values.keys()])"
+  },
+  {
+    "name": "unreadable /data written over",
+    "file": "src/store.js",
+    "from": "if (this.state !== 'ok' || this.stopped) return Promise.resolve(false);",
+    "to": "if (this.stopped) return Promise.resolve(false);"
+  },
+  {
+    "name": "a missing file is a failure",
+    "file": "src/store.js",
+    "from": "if (err?.code === 'ENOENT') return this.loaded({});",
+    "to": ""
+  },
+  {
+    "name": "1 MB not enforced",
+    "file": "src/store.js",
+    "from": "if (size > STATE_MAX_BYTES) throw",
+    "to": "if (false) throw"
+  },
+  {
+    "name": "instants in the future believed",
+    "file": "src/store.js",
+    "from": "t > 0 ? Math.min(t, now) : 0",
+    "to": "t > 0 ? t : 0"
+  },
+  {
+    "name": "pause read back unbounded",
+    "file": "src/store.js",
+    "from": "Math.min(until, now + PAUSE_MAX)",
+    "to": "until"
+  },
+  {
+    "name": "readings of /data not checked",
+    "file": "src/store.js",
+    "from": "day && value !== null && NOTES.has(r.note)",
+    "to": "day"
+  }
+]

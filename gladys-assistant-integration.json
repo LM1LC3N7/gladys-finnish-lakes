@@ -1,177 +1,129 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Finnish Lakes",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Unofficial connector: level, flow, water temperature and ice of Finnish lakes and rivers.",
+    "fr": "Connecteur non officiel : niveau, débit, température de l'eau et glace des lacs finlandais."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-finnish-lakes:0.1.0",
+  "gladys_version": ">=5.3.2",
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-finnish-lakes/main/cover.png",
+  "categories": ["environment"],
+  "countries": ["FI"],
+  "transports": ["cloud"],
+  "location": true,
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Finnish lakes and rivers in Gladys",
+        "fr": "Lacs et rivières de Finlande dans Gladys"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "The ice thickness is NEVER a safety advice: one measurement at one place, about every ten days; never rely on it to go on the ice. Not a flood warning system either. Unofficial connector, not affiliated with Syke. For each measuring point you choose, it brings into Gladys what the point measures: the water level (cm, in the height system N2000 when known), the flow (m³/s), the surface water temperature or the ice thickness, and the day of the measurement. Daily values, public open data, no account. Source: Finnish Environment Institute (Syke), Hydrology interface (Hydrologiarajapinta), CC BY 4.0. Gladys asks you to share the location of your house: it is only used inside the integration to sort the points by distance. Never tested by a Gladys installation yet.",
+        "fr": "L'épaisseur de glace n'est JAMAIS un avis de sécurité : une mesure en un seul endroit, tous les dix jours environ ; ne vous y fiez jamais pour aller sur la glace. Ce n'est pas non plus un système d'alerte aux crues. Connecteur non officiel, sans lien avec Syke. Pour chaque point de mesure choisi, il amène dans Gladys ce que le point mesure : le niveau de l'eau (cm, dans le repère N2000 quand il est connu), le débit (m³/s), la température de l'eau en surface ou l'épaisseur de glace, et le jour de la mesure. Valeurs journalières, données ouvertes publiques, sans compte. Source : Institut finlandais de l'environnement (Syke), interface d'hydrologie (Hydrologiarajapinta), CC BY 4.0. Gladys vous demande de partager la position de votre maison : elle sert seulement, dans l'intégration, à trier les points par distance. Jamais testé par une installation Gladys pour l'instant."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://www.syke.fi/en/environmental-data/use-license-and-responsibilities",
+          "label": {
+            "en": "Licence of the data (Syke)",
+            "fr": "Licence des données (Syke, en anglais)"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-finnish-lakes/blob/main/docs/fr.md",
+          "label": {
+            "en": "Guide (French)",
+            "fr": "Guide (français)"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-finnish-lakes/blob/main/docs/en.md",
+          "label": {
+            "en": "Guide (English)",
+            "fr": "Guide (anglais)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "points",
+      "type": "string",
+      "label": {
+        "en": "Points",
+        "fr": "Points"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
       "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+        "en": "Numbers of the measuring points, separated by commas (20 at most). Each point measures one thing. The \"Search points\" button gives the numbers.",
+        "fr": "Numéros des points de mesure, séparés par des virgules (20 au maximum). Chaque point mesure une seule chose. Le bouton « Chercher des points » donne les numéros."
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+      "placeholder": {
+        "en": "2230, 473",
+        "fr": "2230, 473"
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": ""
+    },
+    {
+      "key": "poll_hours",
+      "type": "number",
+      "label": {
+        "en": "Read interval of the levels and flows (hours)",
+        "fr": "Intervalle de lecture des niveaux et débits (heures)"
+      },
+      "description": {
+        "en": "The source gives one value per day, refined during the day. The water temperature and the ice are read once a day.",
+        "fr": "La source donne une valeur par jour, affinée dans la journée. La température de l'eau et la glace sont lues une fois par jour."
+      },
+      "required": false,
+      "default": 6,
+      "min": 3,
+      "max": 24
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
+      "key": "test_connection",
+      "timeout_seconds": 60,
+      "label": {
+        "en": "Test the points",
+        "fr": "Tester les points"
+      },
+      "description": {
+        "en": "Reads what is due (never sooner than the schedule) and shows the last value of every point.",
+        "fr": "Lit ce qui est dû (jamais plus tôt que prévu) et affiche la dernière valeur de chaque point."
+      }
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "search_points",
+      "timeout_seconds": 60,
+      "label": {
+        "en": "Search points",
+        "fr": "Chercher des points"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Finds the measuring points of a lake, a river or a town. Empty: the nearest to your house.",
+        "fr": "Trouve les points de mesure d'un lac, d'une rivière ou d'une ville. Vide : les plus proches de votre maison."
       },
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
+          "key": "query",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Lake, river, town or number",
+            "fr": "Lac, rivière, ville ou numéro"
+          },
+          "placeholder": {
+            "en": "e.g. Kallavesi",
+            "fr": "ex. Kallavesi"
+          },
+          "required": false
         }
       ]
-    }
-  ],
-  "scene_actions": [
-    {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
-      },
-      "timeout_seconds": 15,
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
-        }
-      ]
-    }
-  ],
-  "widgets": [
-    {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
-      },
-      "icon": "activity",
-      "action_timeout_seconds": 15
     }
   ]
 }
