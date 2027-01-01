@@ -110,3 +110,7 @@
   changes.
 - **ws 8.23.4** in the lock (the template has 8.21.1); `.github/workflows`
   untouched.
+
+## Next patch
+
+Next patch (finnish-lakes-r2): .catch on sendStates so that one exception never blocks publishing (n2); tell the user to update the device when N2000 comes after a local zero (n3); docs: a new measurement with the same number starts no scene (n1); text when the clock is over 7 days late (n4); lake name first in the ice device names (n5); tests for three guards (n6)
